@@ -25,7 +25,7 @@ import re
 import secrets
 import sys
 import threading
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, "src"), os.path.join(HERE, "vendor")]
@@ -54,6 +54,10 @@ def page_policy():
             "media-src 'self' data: blob:; connect-src 'self'; frame-src " + frames + "; "
             "worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'").encode()
 TURN_PATH = "/nc/turn"
+# The terminal panel's own terminals (nc-bridge.js's terminal), each a shell
+# in a terminal of this process's own, which NativeCluster's sandbox allows
+# only to an app the group let in with the terminal item (nc-app.json).
+TERMINAL_PATH = "/nc/terminal"
 CONVERSATION_ID = re.compile(r"[A-Za-z0-9_.:-]{1,80}")
 LOOPBACK = b"127.0.0.1"
 
@@ -288,6 +292,120 @@ def _native_ticket(purpose, scope="profile"):
         return None
 
 
+# What a terminal's shell does not inherit: this process's own credentials.
+TERMINAL_HIDDEN = ("HERMES_DASHBOARD_SESSION_TOKEN",)
+
+
+def _terminal_env():
+    env = {k: v for k, v in os.environ.items()
+           if k not in TERMINAL_HIDDEN and not k.startswith(("LB_", "NC_APP_CRED"))}
+    env["TERM"] = "xterm-256color"
+    env.setdefault("LANG", "en_US.UTF-8")
+    return env
+
+
+async def _terminal(scope, receive, send):
+    """One terminal for the panel over its socket, as the desktop app's own
+    (node-pty) gives it: {"type": "started", id, cwd, shell} first, then
+    {"type": "data"} out and {"type": "input"} / {"type": "resize"} in, and
+    {"type": "exit"} when the shell ends. Its shell starts in the folder the
+    panel names (Files by default), runs inside this process's sandbox, and
+    ends when the socket closes."""
+    import asyncio
+    import codecs
+    import fcntl
+    import pty
+    import signal
+    import struct
+    import termios
+
+    if (await receive()).get("type") != "websocket.connect":
+        return
+    q = dict(parse_qsl((scope.get("query_string") or b"").decode("latin-1")))
+    home = os.environ.get("TERMINAL_CWD") or os.getcwd()
+    cwd = q.get("cwd") if q.get("cwd") and os.path.isdir(q.get("cwd")) else home
+    shell = os.environ.get("SHELL") or "/bin/zsh"
+    if not os.path.exists(shell):
+        shell = "/bin/zsh"
+
+    def size(cols, rows):
+        return struct.pack("HHHH", max(1, int(rows or 24)), max(1, int(cols or 80)), 0, 0)
+
+    await send({"type": "websocket.accept"})
+    try:
+        pid, fd = pty.fork()
+    except OSError as e:
+        await send({"type": "websocket.send", "text": json.dumps({"type": "error", "message": (
+            "This Hermes may not open a terminal here: NativeCluster lets an app open one only "
+            "when the group allows it (%s)." % e.strerror)})})
+        return await send({"type": "websocket.close", "code": 1011})
+    if pid == 0:  # the shell, in the terminal
+        try:
+            os.chdir(cwd)
+            os.execve(shell, [shell, "-l"], _terminal_env())
+        finally:
+            os._exit(127)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, size(q.get("cols"), q.get("rows")))
+    loop = asyncio.get_running_loop()
+    decode = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    out: "asyncio.Queue" = asyncio.Queue()
+
+    def readable():
+        try:
+            chunk = os.read(fd, 65536)
+        except OSError:
+            chunk = b""
+        if not chunk:
+            loop.remove_reader(fd)
+        out.put_nowait(chunk)
+
+    loop.add_reader(fd, readable)
+
+    async def pump():
+        while True:
+            chunk = await out.get()
+            if not chunk:
+                break
+            text = decode.decode(chunk)
+            if text:
+                await send({"type": "websocket.send", "text": json.dumps({"type": "data", "data": text})})
+        _, status = await asyncio.to_thread(os.waitpid, pid, 0)
+        code = os.waitstatus_to_exitcode(status)
+        await send({"type": "websocket.send", "text": json.dumps({
+            "type": "exit", "code": code if code >= 0 else None,
+            "signal": signal.Signals(-code).name if code < 0 else None})})
+        await send({"type": "websocket.close", "code": 1000})
+
+    await send({"type": "websocket.send", "text": json.dumps({
+        "type": "started", "id": "nc-%d" % pid, "cwd": cwd, "shell": os.path.basename(shell)})})
+    pumping = asyncio.ensure_future(pump())
+    try:
+        while True:
+            msg = await receive()
+            if msg.get("type") == "websocket.disconnect":
+                break
+            try:
+                m = json.loads(msg.get("text") or "{}")
+            except ValueError:
+                continue
+            if m.get("type") == "input" and isinstance(m.get("data"), str):
+                os.write(fd, m["data"].encode("utf-8"))
+            elif m.get("type") == "resize":
+                fcntl.ioctl(fd, termios.TIOCSWINSZ, size(m.get("cols"), m.get("rows")))
+    except OSError:
+        pass
+    finally:
+        if not pumping.done():
+            try:
+                os.kill(pid, signal.SIGHUP)
+            except ProcessLookupError:
+                pass
+            await asyncio.wait([pumping], timeout=5)
+            pumping.cancel()
+        loop.remove_reader(fd)
+        os.close(fd)
+
+
 def _header(scope, name):
     for k, v in scope.get("headers") or []:
         if k == name:
@@ -350,6 +468,8 @@ class Front:
             self._starts_turn(scope, await _conversation_of(receive))
             await send({"type": "http.response.start", "status": 204, "headers": []})
             return await send({"type": "http.response.body", "body": b""})
+        if kind == "websocket" and path == TERMINAL_PATH:
+            return await _terminal(scope, receive, send)
         if kind == "websocket":
             self._starts_turn(scope)
         # As Hermes's desktop app reaches its own gateway (Hermes 0.22): from this

@@ -132,6 +132,10 @@
     getConnectionFor: function () { return Promise.resolve(connection) },
     getGatewayWsUrl: function () { return Promise.resolve({ ok: true, wsUrl: nativeDial() }) },
     getGatewayWsUrlFor: function () { return Promise.resolve({ ok: true, wsUrl: nativeDial() }) },
+    // The terminal panel's terminals: each a shell in a terminal of Hermes's
+    // own process, over a socket to this origin (nc_main.py's /nc/terminal),
+    // which NativeCluster lets it open only when the group allowed it.
+    terminal: terminalApi(),
     // A folder the backend works in is the backend's to check; here every one
     // is already its person's own (Files, and what they open there).
     sanitizeWorkspaceCwd: function (cwd) { return Promise.resolve({ cwd: cwd, sanitized: false }) },
@@ -227,6 +231,81 @@
     setPreviewShortcutActive: noop,
     setActiveConnectionRoute: noop,
     signalDeepLinkReady: function () { return Promise.resolve(true) }
+  }
+
+  function terminalApi() {
+    var terms = {}
+    var send = function (t, m) {
+      if (t && t.ws.readyState === 1) {
+        t.ws.send(JSON.stringify(m))
+        return true
+      }
+      return false
+    }
+    return {
+      start: function (opts) {
+        opts = opts || {}
+        var q = '?cols=' + (opts.cols || 80) + '&rows=' + (opts.rows || 24) +
+          (opts.cwd ? '&cwd=' + encodeURIComponent(opts.cwd) : '')
+        var ws = new WebSocket(ORIGIN.replace(/^http/, 'ws') + '/nc/terminal' + q)
+        var t = { ws: ws, data: [], exit: [], early: [], exited: null }
+        return new Promise(function (resolve, reject) {
+          var ended = function (how) {
+            if (t.exited) return
+            t.exited = how
+            t.exit.slice().forEach(function (cb) { cb(how) })
+          }
+          ws.onmessage = function (e) {
+            var m
+            try { m = JSON.parse(e.data) } catch (err) { return }
+            if (m.type === 'started') {
+              t.id = m.id
+              terms[m.id] = t
+              resolve({ id: m.id, cwd: m.cwd, shell: m.shell })
+            } else if (m.type === 'data') {
+              if (t.data.length) t.data.forEach(function (cb) { cb(m.data) })
+              else t.early.push(m.data)
+            } else if (m.type === 'exit') {
+              ended({ code: m.code, signal: m.signal })
+            } else if (m.type === 'error') {
+              reject(new Error(m.message))
+            }
+          }
+          ws.onerror = function () { if (!t.id) reject(new Error('The terminal could not start.')) }
+          ws.onclose = function () {
+            if (!t.id) reject(new Error('The terminal could not start.'))
+            else ended({ code: null, signal: null })
+          }
+        })
+      },
+      attach: function (id) { return Promise.resolve(Boolean(terms[id])) },
+      cwd: function () { return Promise.resolve(null) },
+      onData: function (id, cb) {
+        var t = terms[id]
+        if (!t) return noop
+        t.data.push(cb)
+        var early = t.early.splice(0)
+        early.forEach(function (d) { cb(d) })
+        return function () { t.data = t.data.filter(function (x) { return x !== cb }) }
+      },
+      onExit: function (id, cb) {
+        var t = terms[id]
+        if (!t) return noop
+        t.exit.push(cb)
+        if (t.exited) cb(t.exited)
+        return function () { t.exit = t.exit.filter(function (x) { return x !== cb }) }
+      },
+      resize: function (id, size) {
+        return Promise.resolve(send(terms[id], { type: 'resize', cols: size.cols, rows: size.rows }))
+      },
+      write: function (id, data) { return Promise.resolve(send(terms[id], { type: 'input', data: data })) },
+      dispose: function (id) {
+        var t = terms[id]
+        delete terms[id]
+        if (t) t.ws.close()
+        return Promise.resolve(Boolean(t))
+      }
+    }
   }
 
   // What Hermes's interface counts on the desktop app to have (the members
