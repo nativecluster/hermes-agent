@@ -672,14 +672,9 @@ def main():
     person = nc.process_person()
     if not person:
         print("hermes: NativeCluster named no person for this process; it answers no one", file=sys.stderr)
-    # Hermes's jobs on NativeCluster's clock: each enabled one armed now, the
-    # rest as they change (cron.provider: nativecluster, managed/config.yaml).
-    try:
-        from cron.scheduler_provider import resolve_cron_scheduler
-
-        resolve_cron_scheduler().start(threading.Event())
-    except Exception as e:  # noqa: BLE001
-        print("hermes: scheduled jobs were not armed: %s" % e, file=sys.stderr)
+    # Hermes's jobs on NativeCluster's clock (cron.provider: nativecluster,
+    # managed/config.yaml) are armed by the gateway as it starts its provider
+    # (gateway/run_bootstrap.py), with its live adapters for their delivery.
     try:
         if person:
             _messaging(person)
