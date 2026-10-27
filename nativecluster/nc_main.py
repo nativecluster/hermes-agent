@@ -25,7 +25,7 @@ import re
 import secrets
 import sys
 import threading
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, "src"), os.path.join(HERE, "vendor")]
@@ -260,6 +260,30 @@ def _desktop_file(path):
     return full
 
 
+# The subprotocol a chat socket names its gateway ticket by (Hermes 0.22's client.ts).
+GATEWAY_TICKET_PROTOCOL = "hermes-gateway-ticket."
+
+
+def _native_ticket(purpose, scope="profile"):
+    """A one-use ticket of the gateway's own for this Mac's user, as the desktop app
+    mints on the gateway's private socket (gateway/control_socket.py's session-ticket):
+    "interactive" for a chat socket, "native-http" for a request. None before the
+    gateway's session authority is up (it answers 503 meanwhile)."""
+    try:
+        from gateway import run_api
+
+        runner = run_api._ACTIVE_RUNNER
+        authority = getattr(runner, "session_authority", None)
+        store = getattr(runner, "session_ticket_store", None)
+        if authority is None or store is None:
+            return None
+        return store.mint(profile_id=authority.profile_id, subject="uid:%d" % os.getuid(),
+                          purpose=purpose, scope=scope)
+    except Exception as e:  # noqa: BLE001
+        print("hermes: a gateway ticket (%s): %s" % (purpose, e), file=sys.stderr)
+        return None
+
+
 def _header(scope, name):
     for k, v in scope.get("headers") or []:
         if k == name:
@@ -324,22 +348,32 @@ class Front:
             return await send({"type": "http.response.body", "body": b""})
         if kind == "websocket":
             self._starts_turn(scope)
+        # As Hermes's desktop app reaches its own gateway (Hermes 0.22): from this
+        # Mac, no Origin, and a one-use ticket of the gateway's own for each socket and
+        # each request, which the app mints on the gateway's private socket and this
+        # mints in process (_native_ticket). The page's own, if it sends one, is none.
         headers = [(k, v) for k, v in scope.get("headers") or []
-                   if k not in (b"host", b"origin", b"x-hermes-session-token", b"authorization")]
+                   if k not in (b"host", b"origin", b"x-hermes-session-token", b"authorization",
+                                b"x-hermes-gateway-ticket", b"sec-websocket-protocol")]
         headers.append((b"host", LOOPBACK))
-        if origin:
-            headers.append((b"origin", b"http://" + LOOPBACK))
         headers.append((b"x-hermes-session-token", self.token))
         inner = dict(scope, headers=headers, client=("127.0.0.1", 0), server=("127.0.0.1", 80), scheme="http" if kind == "http" else "ws")
         if kind == "websocket":
-            # The page's own token, if it sends one, is none: this one is.
-            q = [(k, v) for k, v in parse_qsl((scope.get("query_string") or b"").decode("latin-1"), keep_blank_values=True)
-                 if k != "token"]
-            inner["query_string"] = urlencode(q + [("token", self.token.decode())]).encode("latin-1")
+            protocols = [p for p in scope.get("subprotocols") or [] if not p.startswith(GATEWAY_TICKET_PROTOCOL)]
+            ticket = _native_ticket("interactive", scope="host")
+            if ticket:
+                protocols.append(GATEWAY_TICKET_PROTOCOL + ticket)
+            inner["subprotocols"] = protocols
+            if protocols:
+                headers.append((b"sec-websocket-protocol", ", ".join(protocols).encode("latin-1")))
             # The chat's socket stays open for hours: what it starts acts for
             # the turn the page last began, not for the socket's own request.
             with nc.acting_for(None):
                 return await self.app(inner, receive, send)
+        if path.startswith("/api/"):
+            ticket = _native_ticket("native-http")
+            if ticket:
+                headers.append((b"x-hermes-gateway-ticket", ticket.encode("latin-1")))
         return await self.app(inner, receive, send)
 
     async def _desktop(self, send):
@@ -444,8 +478,10 @@ def messaging_id(person):
 
 
 def _messaging(person):
-    """Starts the messaging gateway when a platform is set up, and keeps
-    (or, with none set up, removes) the schedule that brings it back."""
+    """Sets up the gateway's scope for person, and keeps (or, with no
+    messaging platform set up, removes) the schedule that brings the process
+    back for its messages. The gateway itself starts in main, platforms or
+    none: it holds Hermes's chats (Hermes 0.22)."""
     from hermes_cli import embedded_gateway
 
     host = nc.host()
@@ -466,8 +502,6 @@ def _messaging(person):
         except Exception as e:  # noqa: BLE001
             if "404" not in str(e):  # none was kept
                 print("hermes: the messaging schedule: %s" % e, file=sys.stderr)
-        return
-    embedded_gateway.start()
 
 
 def main():
@@ -484,17 +518,6 @@ def main():
         mimetypes.add_type(ctype, ext)
     launched = nc.launch()
     token = _setup(launched)
-
-    from hermes_cli import web_server
-    from hermes_cli.web_server import app
-
-    # What `hermes serve` does before it binds, for a local bind: the
-    # token-only auth gate, the Host it checks against, no port of its own.
-    web_server._configure_auth_gate("127.0.0.1", False, None, None)
-    app.state.bound_host = "127.0.0.1"
-    app.state.bound_port = None
-    app.state.initial_profile = ""
-    app.state.serves_spa = False
     try:
         from tui_gateway.server import install_exit_flush_signal_handlers
 
@@ -528,9 +551,41 @@ def main():
         if person:
             _messaging(person)
     except Exception as e:  # noqa: BLE001 — Hermes serves without it
-        print("hermes: the messaging gateway did not start: %s" % e, file=sys.stderr)
-    nc.serve_asgi(Front(app, token, person, page), launched=launched, on_wake=on_wake,
-                  ws_ping_interval=None, ws_max_size=web_server._DESKTOP_ATTACHMENT_WS_MAX_BYTES)
+        print("hermes: the messaging schedule: %s" % e, file=sys.stderr)
+    _serve(launched, token, person, page)
+
+
+def _serve(launched, token, person, page):
+    """Hermes 0.22 runs its chats in its gateway's session authority, which also
+    serves its API and the web server's routes (gateway/run_api.py), as its desktop
+    app starts it (`hermes gateway run`): here in this process, on the app's own
+    socket behind the kit's ticket check and Front, with or without a messaging
+    platform (it stays up), until the host stops the app or leaves."""
+    import signal
+
+    from hermes_cli import embedded_gateway
+
+    os.environ.setdefault("GATEWAY_ON_ALL_ADAPTERS_DOWN", "stay_alive")
+    sock = nc.listen(launched.app_socket)
+    embedded_gateway.set_listener(
+        sock, lambda api: nc.Gate(Front(api, token, person, page), launched.ticket_key, on_wake=on_wake))
+    done = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: done.set())
+    nc.watch_parent(done.set)
+    embedded_gateway.start()
+    try:
+        while not done.wait(1.0):
+            if not embedded_gateway.running():
+                print("hermes: the gateway stopped", file=sys.stderr)
+                break
+    finally:
+        embedded_gateway.stop(timeout=20.0)
+        sock.close()
+        try:
+            os.remove(launched.app_socket)
+        except OSError:
+            pass
 
 
 if __name__ == "__main__":

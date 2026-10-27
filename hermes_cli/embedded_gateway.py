@@ -37,6 +37,21 @@ _on_start: Callable[[], None] = lambda: None
 _per_message: Callable[[Callable[[str], None]], ContextManager] = lambda say: contextlib.nullcontext()
 
 
+_listener: Optional[tuple] = None
+
+
+def set_listener(sock, wrap: Callable) -> None:
+    """The socket the host serves this process on, already listening, and wrap(app), what stands
+    before the gateway's API there: the gateway serves on it (gateway/run_api.py) instead of a port
+    of its own, which the host's sandbox would refuse."""
+    global _listener
+    _listener = (sock, wrap)
+
+
+def listener() -> Optional[tuple]:
+    return _listener
+
+
 def enabled() -> bool:
     """Whether the gateway runs in this process instead of as a service."""
     return os.environ.get("NC_HERMES") == "1"

@@ -22,10 +22,19 @@
     return noop
   }
 
+  // Hermes 0.22 reaches its own gateway natively: a chat socket names a dial
+  // and a one-use ticket, which the desktop app mints on the gateway's private
+  // socket. Here NativeCluster's side of this origin mints the real one for
+  // each socket (nc_main.py's Front), in place of this placeholder.
+  var nativeDial = function () {
+    var id = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()
+    return WS + '?native_dial=' + encodeURIComponent(id) + '&ticket=nativecluster'
+  }
   var connection = {
     baseUrl: ORIGIN,
     token: '',
-    wsUrl: WS,
+    wsUrl: WS + '?native_dial=unminted',
+    authMode: 'native',
     isFullscreen: false,
     isMaximized: false,
     mode: 'local',
@@ -33,16 +42,6 @@
     nativeOverlayWidth: 0,
     customWindowControls: false,
     logs: []
-  }
-  // The one backend this window has: NativeCluster's Hermes, as the desktop
-  // app's registry of connections would list it.
-  var registry = {
-    version: 1,
-    primary: 'local',
-    launchMode: 'primary',
-    lastUsed: 'local',
-    secureTokenStorage: true,
-    connections: [{ id: 'local', kind: 'local', label: 'NativeCluster', tokenSet: true, tokenPreview: null }]
   }
   // Hermes is installed already: no first-run install to show.
   var installed = {
@@ -131,8 +130,11 @@
     nativeCluster: true,
     getConnection: function () { return Promise.resolve(connection) },
     getConnectionFor: function () { return Promise.resolve(connection) },
-    getGatewayWsUrl: function () { return Promise.resolve(WS) },
-    getGatewayWsUrlFor: function () { return Promise.resolve(WS) },
+    getGatewayWsUrl: function () { return Promise.resolve({ ok: true, wsUrl: nativeDial() }) },
+    getGatewayWsUrlFor: function () { return Promise.resolve({ ok: true, wsUrl: nativeDial() }) },
+    // A folder the backend works in is the backend's to check; here every one
+    // is already its person's own (Files, and what they open there).
+    sanitizeWorkspaceCwd: function (cwd) { return Promise.resolve({ cwd: cwd, sanitized: false }) },
     getProfileRoutes: function () { return Promise.resolve([]) },
     revalidateConnection: function () { return Promise.resolve({ ok: true, rebuilt: false }) },
     touchBackend: function () { return Promise.resolve({ ok: true }) },
@@ -149,17 +151,9 @@
     getAgentRoster: function () {
       return Promise.resolve({ agents: [], sources: [{ connectionId: 'local', label: 'NativeCluster', kind: 'local', reachable: true }] })
     },
-    connections: {
-      list: function () { return Promise.resolve(registry) },
-      save: function () { return Promise.resolve({ ok: false, connection: registry.connections[0], registry: registry }) },
-      remove: function () { return Promise.resolve({ ok: false, registry: registry }) },
-      setPrimary: function () { return Promise.resolve({ ok: false, registry: registry }) },
-      setLaunchMode: function () { return Promise.resolve({ ok: false, registry: registry }) },
-      setLastUsed: function () { return Promise.resolve({ ok: true, registry: registry }) },
-      test: function () { return Promise.resolve({ ok: true }) },
-      updateAll: function () { return Promise.resolve({ ok: true, results: [] }) },
-      onChanged: listen
-    },
+    // No registry of connections: one backend, this origin's, as a Desktop from
+    // before connections had one (store/connection-registry-state.ts), so every
+    // session is that backend's (session-owner-resolution.ts).
     settings: {
       getDefaultProjectDir: function () { return Promise.resolve({ defaultLabel: 'Hermes', dir: null, resolvedCwd: '' }) },
       pickDefaultProjectDir: function () { return Promise.resolve({ canceled: true, dir: null }) },
@@ -248,8 +242,7 @@
     'claimAmbientCue', 'windowControls', 'petOverlay', 'quickEntry',
     'getBootProgress', 'getConnectionConfig', 'saveConnectionConfig',
     'applyConnectionConfig', 'testConnectionConfig',
-    'getSecretStorageEncryption', 'setSecretStorageEncryption', 'connections',
-    'sshConfigHosts', 'sshResolveHost', 'probeConnectionConfig',
+    'getSecretStorageEncryption', 'setSecretStorageEncryption', 'sshConfigHosts', 'sshResolveHost', 'probeConnectionConfig',
     'oauthLoginConnectionConfig', 'oauthLogoutConnectionConfig', 'cloud',
     'profile', 'api', 'notify', 'requestMicrophoneAccess', 'readFileDataUrl',
     'readFileText', 'selectPaths', 'writeClipboard', 'readClipboard',

@@ -155,19 +155,29 @@ async def start_gateway_api(runner, *, host: str = "127.0.0.1", port: int = 0) -
     # Lifespan off: the dashboard's own lifespan runs when it is mounted (GatewayDashboardMount).
     config, server = build_listener_server(mount, host, port, auth_required=state.auth_required,
                                            timeout_graceful_shutdown=5, lifespan="off")
-    family, kind, proto, _, address = socket.getaddrinfo(
-        host, port, type=socket.SOCK_STREAM,
-    )[0]
-    listener = socket.socket(family, kind, proto)
+    # NativeCluster: a host that serves this process on a socket of its own hands it over, with
+    # what stands before the API there (hermes_cli/embedded_gateway.py); no port of its own.
+    from hermes_cli import embedded_gateway
+    hosted = embedded_gateway.listener()
+    if hosted is not None:
+        listener, wrap = hosted
+    else:
+        family, kind, proto, _, address = socket.getaddrinfo(
+            host, port, type=socket.SOCK_STREAM,
+        )[0]
+        listener = socket.socket(family, kind, proto)
     _ACTIVE_RUNNER = runner
     try:
-        listener.bind(address)
+        if hosted is None:
+            listener.bind(address)
         listener.setblocking(False)
-        state.bound_port = listener.getsockname()[1]
+        state.bound_port = listener.getsockname()[1] if hosted is None else 0
         # Loading the ASGI graph may fail too; it owns the same bound socket.
         if not config.loaded:
             config.load()
         config.loaded_app = GatewayRuntimeAPI(config.loaded_app, runner, mount)
+        if hosted is not None:
+            config.loaded_app = wrap(config.loaded_app)
         # A gated listener needs the dashboard's auth providers (and refuses to start without one);
         # an already-imported dashboard costs nothing to mount now.
         if state.auth_required or loaded_web is not None:
