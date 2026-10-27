@@ -123,3 +123,17 @@ def test_each_person_works_in_a_files_folder_of_their_own_and_keeps_everything_e
     (work / "notes.txt").write_text("mine")
     assert nc_main._work_folder(str(data)) == str(work)
     assert (work / "notes.txt").read_text() == "mine"
+
+
+def test_the_setup_suggests_no_name_from_the_macs_account(monkeypatch):
+    # The Mac's account may be another person's (its owner's), so Hermes's
+    # name card asks instead (Pablo, 2026-10-27: "Let's remove the Hermes
+    # name suggestion").
+    from agent import onboarding_facts
+    from hermes_platform.host import summary
+
+    monkeypatch.setattr(summary, "summary", lambda: {"full_name": "Pablo Eder"})
+    monkeypatch.delenv("NC_HERMES", raising=False)
+    assert onboarding_facts.suggested_name() == "Pablo Eder", "Hermes's own app keeps its suggestion"
+    monkeypatch.setenv("NC_HERMES", "1")
+    assert onboarding_facts.suggested_name() is None
