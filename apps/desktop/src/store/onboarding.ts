@@ -556,7 +556,7 @@ export async function showTheGroupsModel(ctx: OnboardingContext, providerLabel =
 
   if (!model) {
     notifyReady(providerLabel)
-    finishNativeClusterSignIn()
+    finishNativeClusterSignIn(providerLabel !== NATIVE_CLUSTER_MODELS_LABEL)
     completeDesktopOnboarding(true)
     ctx.onCompleted?.()
 
@@ -1480,7 +1480,8 @@ export async function confirmOnboardingModel(ctx: OnboardingContext) {
   // connected." notifyReady is reserved for completion paths that SKIP this
   // screen (no-default fallthrough, local endpoint) so feedback isn't lost.
   if (onNativeCluster()) {
-    finishNativeClusterSignIn()
+    // The model card after a sign-in, or after one put off (it is asked again next launch).
+    finishNativeClusterSignIn(flow.label !== NATIVE_CLUSTER_MODELS_LABEL)
   }
 
   completeDesktopOnboarding(true)

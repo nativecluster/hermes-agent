@@ -12,6 +12,7 @@ import {
   confirmOnboardingModel,
   type DesktopOnboardingState,
   type OnboardingContext,
+  showTheGroupsModel,
   submitOnboardingCode
 } from './onboarding'
 
@@ -139,5 +140,29 @@ describe("Hermes's first screen on NativeCluster", () => {
     confirmOnboardingModel({ requestGateway: gateway })
     expect($nativeClusterSignIn.get()).toBe('done')
     expect($desktopOnboarding.get().firstRunSkipped).toBe(false)
+  })
+
+  it('a sign-in put off after a failure lasts this launch only: the next one asks again', async () => {
+    onNativeCluster(async ({ path }) => {
+      if (path.startsWith('/api/model/options')) {
+        return { model: GROUPS_MODEL, provider: 'custom:nativecluster', providers: [] }
+      }
+
+      if (path === '/api/providers/oauth') {
+        return { providers: [nousRow(false)] }
+      }
+
+      throw new Error(`unexpected api path: ${path}`)
+    })
+    $nativeClusterSignIn.set('needed')
+
+    await showTheGroupsModel({ requestGateway: gateway })
+    confirmOnboardingModel({ requestGateway: gateway })
+    expect($nativeClusterSignIn.get()).toBe('done')
+
+    resetNativeClusterSignInForTests()
+    expect($nativeClusterSignIn.get()).toBe('checking')
+    await checkNativeClusterSignIn()
+    expect($nativeClusterSignIn.get()).toBe('needed')
   })
 })

@@ -70,9 +70,19 @@ export function checkNativeClusterSignIn(profile?: ProfileScope): Promise<void> 
   return read
 }
 
-/** The first screen is done with: signed in, or put off. */
-export function finishNativeClusterSignIn(): void {
-  writeKey(DONE_KEY, '1')
+/** A Nous sign-in on the first screen failed (Nous out of reach, a refused code): only then is it
+ *  put off for this launch ("I'll sign in later"), so Hermes still opens. */
+export const $nousSignInFailed = atom(false)
+
+/** The first screen is done with: signed in (`signedIn`, never asked again), or put off after a
+ *  failed sign-in, for this launch only (asked again at the next). The sign-in is part of Hermes's
+ *  setup on NativeCluster (Pablo, 2026-10-27: "I think it is okay to require uses to log into
+ *  their Nous Account as part of the setup"): Nous's connectors come with it. */
+export function finishNativeClusterSignIn(signedIn = true): void {
+  if (signedIn) {
+    writeKey(DONE_KEY, '1')
+  }
+
   $nativeClusterSignIn.set('done')
 }
 
@@ -97,5 +107,6 @@ export function nativeClusterFirstScreenDone(profile?: ProfileScope): Promise<vo
 
 export function resetNativeClusterSignInForTests(): void {
   checking = null
+  $nousSignInFailed.set(false)
   $nativeClusterSignIn.set(initial())
 }

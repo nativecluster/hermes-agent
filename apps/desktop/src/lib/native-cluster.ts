@@ -15,7 +15,7 @@ export const onNativeCluster = (): boolean =>
  *  rest of Nous's tools. */
 export const NATIVE_CLUSTER_COPY = {
   headerDesc:
-    'Sign in with your Nous account to connect Gmail, Calendar, Slack and more. Hermes thinks on your office’s computers either way.',
-  featuredPitch: 'Connects Gmail, Calendar, Slack and more to Hermes',
-  signInLater: 'I’ll sign in later'
+    'Sign in with your Nous account: Hermes’s connectors to your apps come with it. Hermes thinks on your office’s computers either way.',
+  featuredPitch: 'Hermes’s connectors to your apps, like Slack, Notion and Linear',
+  signInLater: 'Nous can’t be reached now: I’ll sign in later'
 }

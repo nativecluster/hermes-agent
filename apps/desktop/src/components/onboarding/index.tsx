@@ -19,7 +19,7 @@ import { $freeTierStatus, FREE_TIER_MODEL, freeTierSetupFailure } from '@/store/
 import { openFreeTierSignIn } from '@/store/free-tier-sign-in'
 import { $setupReadyTick } from '@/store/live-sync'
 import { $localModelsEnabled } from '@/store/local-models-flag'
-import { $nativeClusterSignIn, checkNativeClusterSignIn } from '@/store/native-cluster-sign-in'
+import { $nativeClusterSignIn, $nousSignInFailed, checkNativeClusterSignIn } from '@/store/native-cluster-sign-in'
 import {
   $desktopOnboarding,
   ackFreeTierIntro,
@@ -304,6 +304,13 @@ export function DesktopOnboardingOverlay({
       void checkNativeClusterSignIn(ctx.scope)
     }
   }, [ctx.scope, enabled])
+
+  // The sign-in is required; only a failed one is put off, so Hermes still opens without Nous.
+  useEffect(() => {
+    if (nativeClusterFirst && onboarding.flow.status === 'error') {
+      $nousSignInFailed.set(true)
+    }
+  }, [nativeClusterFirst, onboarding.flow.status])
 
   // Hermes reads its sign-in rows only when no provider is set up; on
   // NativeCluster one always is, so the first screen reads them itself.
@@ -668,6 +675,8 @@ export function Picker({ ctx }: { ctx: OnboardingContext }) {
   // local model has anything to run here. Putting it off goes on to the model.
   if (onNativeCluster()) {
     const nous = ordered.find(p => p.id === FEATURED_ID) ?? null
+    // Required: put off only when Nous could not be reached (its row unread, or a sign-in failed).
+    const mayPutOff = !manual && (!nous || $nousSignInFailed.get())
 
     return (
       <div className="grid gap-2">
@@ -682,7 +691,7 @@ export function Picker({ ctx }: { ctx: OnboardingContext }) {
             <Status>{t.onboarding.lookingUpProviders}</Status>
           )}
         </div>
-        {manual ? null : (
+        {!mayPutOff ? null : (
           <div className="flex items-center justify-between gap-3 pt-1">
             <Button
               className="font-medium"
