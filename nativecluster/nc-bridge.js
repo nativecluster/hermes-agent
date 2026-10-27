@@ -66,6 +66,17 @@
     timestamp: Date.now()
   }
 
+  // Hermes's desktop app names a call's profile in its path where the gateway
+  // takes only a named one (electron/connection-config.ts's
+  // pathWithProfileScope): every route of a job's (its runs, pause, run now,
+  // edit, delete; hermes_cli/dashboard_auth/native_http.py). Here there is one
+  // profile, the person's own.
+  function scopedPath(req) {
+    var path = req.path || ''
+    if (!/^\/api\/cron\/jobs(\/|\?|$)/.test(path) || /[?&]profile=/.test(path)) return path
+    return path + (path.indexOf('?') < 0 ? '?' : '&') + 'profile=' + encodeURIComponent(req.profile || 'default')
+  }
+
   // REST calls go to the Hermes server through this origin.
   function api(req) {
     var init = { method: req.method || (req.body !== undefined || req.upload ? 'POST' : 'GET'), headers: {} }
@@ -80,7 +91,7 @@
     var ctl = typeof AbortController === 'function' ? new AbortController() : null
     var timer = ctl && req.timeoutMs ? setTimeout(function () { ctl.abort() }, req.timeoutMs) : null
     if (ctl) init.signal = ctl.signal
-    return fetch(BASE + req.path, init).then(function (r) {
+    return fetch(BASE + scopedPath(req), init).then(function (r) {
       return r.text().then(function (text) {
         var data
         try {
