@@ -161,8 +161,14 @@ class NativeClusterCronScheduler(CronScheduler):
 
         return nc.host()
 
-    def start(self, stop_event, *, adapters=None, loop=None, interval=60):
-        """Arm every enabled job, then return: NativeCluster's clock wakes us."""
+    def start(self, stop_event, *, adapters=None, loop=None, interval=60, **_kw):
+        """Arm every enabled job, then return: NativeCluster's clock wakes us.
+        The gateway's live adapters and loop are kept for the jobs it fires
+        (nativecluster/nc_main.py's on_wake), so a result reaches its chat."""
+        if adapters is not None or loop is not None:
+            from hermes_cli import embedded_gateway
+
+            embedded_gateway.set_delivery(adapters, loop)
         self.recover_interrupted()
         self._reconcile_logged(logger.warning, "start()")
 

@@ -52,6 +52,22 @@ def listener() -> Optional[tuple]:
     return _listener
 
 
+_delivery: tuple = (None, None)
+
+
+def set_delivery(adapters, loop) -> None:
+    """The gateway's live adapters and its loop, as it starts its cron provider
+    (gateway/run_bootstrap.py): a job NativeCluster's clock fires delivers its
+    result through them (to the desktop chat it came from, or a bot)."""
+    global _delivery
+    _delivery = (adapters, loop)
+
+
+def delivery() -> tuple:
+    """(adapters, loop) for a fired job's delivery; (None, None) before the gateway starts."""
+    return _delivery
+
+
 def enabled() -> bool:
     """Whether the gateway runs in this process instead of as a service."""
     return os.environ.get("NC_HERMES") == "1"

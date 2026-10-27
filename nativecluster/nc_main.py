@@ -451,8 +451,13 @@ def on_wake(f):
             if not profile:
                 return "done"  # the job is gone: its one-shot goes as this firing settles
             _name, home = _cron_profile_home(profile)
+            from hermes_cli import embedded_gateway
+
+            # Delivered as the gateway's own ticker would: through its live
+            # adapters (the desktop chat it came from, a bot), on its loop.
+            adapters, loop = embedded_gateway.delivery()
             with _cron_store_scope(home), nc.conversation("job:" + job_id):
-                resolve_cron_scheduler().fire_due(job_id, adapters=None, loop=None)
+                resolve_cron_scheduler().fire_due(job_id, adapters=adapters, loop=loop)
             return "done"
         finally:
             with _jobs_lock:
@@ -491,6 +496,10 @@ def _messaging(person):
     host = nc.host()
 
     def keep_schedule():
+        # The gateway starts with every launch (it holds the chats), so its start
+        # keeps the messaging schedule only while a platform is set up.
+        if not embedded_gateway.connected():
+            return
         host.put_schedule(person, nc.schedule(messaging_id(person), MESSAGING, nc.every(MESSAGING_EVERY)))
 
     # Away from the office, a message's turn waits for the office's
