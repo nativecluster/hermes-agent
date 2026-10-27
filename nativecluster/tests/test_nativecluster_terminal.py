@@ -33,7 +33,7 @@ def _nc_main(monkeypatch):
 def test_the_manifest_asks_for_a_terminal_from_a_host_that_has_them():
     m = json.loads((ROOT / "nativecluster" / "nc-app.json").read_text())
     assert any(p["id"] == "terminal" for p in m["permissions"])
-    assert [int(x) for x in m["min_host"].split(".")] >= [0, 3, 9]
+    assert [int(x) for x in m["min_host"].split(".")] >= [0, 4, 0]
 
 
 def test_a_terminal_runs_a_shell_in_the_persons_folder(monkeypatch, tmp_path):
