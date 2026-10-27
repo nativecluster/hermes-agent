@@ -158,3 +158,37 @@ def test_a_one_shots_next_run_is_armed_after_it_runs_and_a_recurring_row_is_left
     p.fire_claimed({"id": "a"})
     p.fire_claimed({"id": "b"})
     assert host.rows == {"job:a": {"at": NEXT_UNIX + 86400}, "job:b": {"cron": "30 7 * * *"}}
+
+
+def test_an_interval_job_first_runs_an_interval_after_it_is_made_or_resumed(provider, monkeypatch):
+    # NativeCluster's clock runs a new interval at once; Hermes runs an
+    # "every 5m" job first 5 minutes after it is made (or resumed). Until
+    # then the row is a one-shot at that run, and its interval after it.
+    p, host, jobs, mod, _ = provider
+    now = [time.time()]
+    monkeypatch.setattr(mod.time, "time", lambda: now[0])
+    first = int(now[0]) + 300
+    iso = lambda t: datetime.fromtimestamp(t).astimezone().isoformat()
+    jobs["a"] = _job("a", {"kind": "interval", "minutes": 5}, next_run_at=iso(first))
+    p.register_job(jobs["a"])
+    assert host.rows == {"job:a": {"at": first}}
+    p.reconcile()
+    assert host.rows == {"job:a": {"at": first}}, "kept while its first run is ahead"
+    from cron.scheduler_provider import CronScheduler
+
+    def ran(self, claimed_job, **kw):
+        jobs[claimed_job["id"]].update(last_run_at=iso(first), next_run_at=iso(first + 300))
+        return True
+
+    monkeypatch.setattr(CronScheduler, "fire_claimed", ran)
+    now[0] = first + 40
+    p.fire_claimed({"id": "a"})
+    assert host.rows == {"job:a": {"every": 300}}
+
+    # Paused, its row goes; resumed, it runs an interval later, not at once.
+    jobs["a"]["state"] = "paused"
+    p.reconcile()
+    assert host.rows == {}
+    jobs["a"].update(state="scheduled", next_run_at=iso(int(now[0]) + 300))
+    p.reconcile()
+    assert host.rows == {"job:a": {"at": int(now[0]) + 300}}

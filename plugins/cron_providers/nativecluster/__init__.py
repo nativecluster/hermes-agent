@@ -7,7 +7,9 @@ its next and last run): a cron job as its cron, an interval job as its
 interval, when NativeCluster's clock keeps them exactly as Hermes would (a
 cron of digits and ``* / , -`` alone, in a zone that is this computer's own);
 anything else, a one-shot job included, as a one-shot at its next run,
-re-armed after each (the shape of Chronos). NativeCluster's clock wakes the
+re-armed after each (the shape of Chronos). An interval job NativeCluster
+would start afresh (made, resumed) is a one-shot at its next run until then,
+since the clock runs a new interval at once and Hermes an interval later. NativeCluster's clock wakes the
 app then (``POST /nc/v1/wake``, answered by nativecluster/nc_main.py), the
 job runs as a firing of that person's, behind people in NativeCluster's one
 line, and fire_claimed converges the table again: a repeat-limited job's
@@ -87,6 +89,24 @@ def _spec(job: Dict[str, Any]) -> Optional[dict]:
             return nc.every(minutes * 60)
     when = _at(job.get("next_run_at"))
     return nc.at(when) if when is not None else None
+
+
+def _wanted(job: Dict[str, Any], spec: dict, kept: Optional[dict]) -> dict:
+    """What to keep for job now, its row being kept (None for no row): spec,
+    but for an interval job NativeCluster would start afresh, its next run
+    as a one-shot until that run. NativeCluster's clock runs a new interval
+    at once, where Hermes runs it an interval after it is made or resumed;
+    once the one-shot has run, the interval (from then on, as Hermes's)."""
+    import nativecluster as nc
+
+    if "every" not in spec:
+        return spec
+    first = _at(job.get("next_run_at"))
+    if first is None or first <= time.time():
+        return spec
+    if kept is None or ("at" in kept and int(kept["at"]) > time.time()):
+        return nc.at(first)
+    return spec
 
 
 def _kept(row: Dict[str, Any]) -> dict:
@@ -186,7 +206,7 @@ class NativeClusterCronScheduler(CronScheduler):
         person, spec = _person(), _spec(job)
         if not person or spec is None:
             return
-        self._put(person, job, spec)
+        self._put(person, job, _wanted(job, spec, None))
         _save_armed(_armed() | {job["id"]})
 
     def _put(self, person: str, job: Dict[str, Any], spec: dict) -> None:
@@ -230,8 +250,9 @@ class NativeClusterCronScheduler(CronScheduler):
             if rid.startswith(TRIGGER + ":"):
                 observed[rid[len(TRIGGER) + 1:]] = _kept(row)
         for job_id, spec in desired.items():
-            if observed.get(job_id) != spec:
-                self._put(person, jobs[job_id], spec)
+            want = _wanted(jobs[job_id], spec, observed.get(job_id))
+            if observed.get(job_id) != want:
+                self._put(person, jobs[job_id], want)
         kept = set(desired)
         for job_id in (_armed() - kept) & observed.keys():
             try:
