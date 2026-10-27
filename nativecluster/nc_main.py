@@ -1,0 +1,537 @@
+"""Hermes on NativeCluster: the program the host starts.
+
+NativeCluster starts this on its own socket (LB_APP_SOCKET), inside the app
+sandbox, with the person's signed ticket on every request. It runs Hermes's
+own web server (hermes_cli.web_server, the backend Hermes's desktop app
+speaks to) in this one process, behind the NativeCluster kit's ticket check,
+and serves Hermes's own desktop interface (apps/desktop, built, in desktop/)
+with a browser bridge in place of Electron's (nc-bridge.js); chat.html, a
+plain page on the same protocol, stays at /simple. Every model call goes
+through the kit's transport to the host's one waiting line; nothing reaches
+the internet.
+
+Hermes is made for each person (nc-app.json's per_person): NativeCluster
+runs one process of it for each person who uses it, each in that person's
+own data folder and told whom it is for (NC_APP_PERSON), so one person's
+Hermes, its agent's shell included, never reaches another person's
+conversations, memory or accounts. This process answers its person alone.
+"""
+
+import hashlib
+import json
+import mimetypes
+import os
+import re
+import secrets
+import sys
+import threading
+from urllib.parse import parse_qsl, urlencode, urlsplit
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.join(HERE, "src"), os.path.join(HERE, "vendor")]
+
+import nativecluster as nc  # noqa: E402
+
+MANIFEST = os.path.join(HERE, "nc-app.json")
+PAGE_PATHS = ("/", "/index.html")
+SIMPLE_PATH = "/simple"
+BRIDGE_PATH = "/nc-bridge.js"
+DESKTOP = os.path.join(HERE, "desktop")
+# The interface's page loads and reaches nothing but this origin, and one
+# frame: the Skills Hub's picker, Nous's own page, which the Skills Hub's
+# permission (net.skills) names, and only while it is on.
+SKILLS_HUB = "https://hermes-agent.nousresearch.com"
+
+
+def page_policy():
+    frames = "'self' blob: data:" + ("" if os.environ.get("LB_HERMES_SKILLS") == "0" else " " + SKILLS_HUB)
+    return ("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
+            "media-src 'self' data: blob:; connect-src 'self'; frame-src " + frames + "; "
+            "worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'").encode()
+TURN_PATH = "/nc/turn"
+CONVERSATION_ID = re.compile(r"[A-Za-z0-9_.:-]{1,80}")
+LOOPBACK = b"127.0.0.1"
+
+
+def _setup(launched):
+    """Hermes's environment, before any of Hermes is imported: its home in
+    the app's data folder, its settings fixed by the package, its sockets in
+    the folder the host gives for them, and a session token only this
+    process knows (the gate adds it; the page never holds it)."""
+    data = launched.data_dir
+    home = os.path.join(data, "hermes")
+    os.makedirs(home, exist_ok=True)
+    token = secrets.token_urlsafe(32)
+    os.environ.update({
+        "NC_HERMES": "1",
+        "HERMES_HOME": home,
+        "HERMES_REAL_HOME": data,
+        "HERMES_WRITE_SAFE_ROOT": data,
+        "HERMES_MANAGED_DIR": os.path.join(HERE, "managed"),
+        "HERMES_DASHBOARD_SESSION_TOKEN": token,
+        "HERMES_GATEWAY_LOCK_DIR": os.path.join(home, "locks"),
+        "HERMES_SKIP_NODE_BOOTSTRAP": "1",
+        "HERMES_DISABLE_LAZY_INSTALLS": "1",
+        "HERMES_STARTUP_WATCHDOG": "0",
+        "TIRITH_ENABLED": "false",
+        "HERMES_SERVE_HEADLESS": "1",
+        "HERMES_NC_SOCKETS": nc.sockets_dir() or os.path.join(data, ".tmp"),
+        # Hermes's MCP catalog and optional skills, from inside the package.
+        "HERMES_OPTIONAL_MCPS": os.path.join(HERE, "src", "optional-mcps"),
+        "HERMES_OPTIONAL_SKILLS": os.path.join(HERE, "src", "optional-skills"),
+        # Its internet is NativeCluster's gate (HTTPS_PROXY): Telegram is
+        # reached by name through it, never by addresses Hermes would look
+        # up itself over DNS-over-HTTPS (dns.google, which no plane names).
+        "HERMES_TELEGRAM_DISABLE_FALLBACK_IPS": "1",
+    })
+    # No Nous guest identity: Nous's portal asks a guest for a proof of work
+    # this Hermes does not do (2026-10-24), so its connectors take a Nous
+    # account's sign-in (a device code, in the interface).
+    for name in ("HERMES_TUI_TOOLSETS", "HERMES_REVISION", "HERMES_GUEST_ONBOARDING",
+                 "HERMES_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+        os.environ.pop(name, None)
+    # Certificates from inside the package: Hermes otherwise names the
+    # system's (/etc/ssl/cert.pem), which the sandbox does not let it read,
+    # and every client it builds fails before it sends a byte.
+    import certifi
+
+    os.environ["SSL_CERT_FILE"] = certifi.where()
+    _person_config(home)
+    _work_folder(data)
+    return token
+
+
+# Where Hermes works for its person: a folder of their own in their data
+# folder, as Hermes's desktop app works in its person's home folder (its
+# backend started there, TERMINAL_CWD naming it: electron/main.ts), never
+# the data folder itself, whose name is the host's id for them (p_<hex>),
+# which the interface would show as the folder it works in. Its tools, its
+# terminal and each new conversation start there; Hermes's home (its
+# conversations, memory and settings) and everything else in the data
+# folder stay where they are, and a conversation keeps the folder it began
+# in.
+WORK_FOLDER = "Files"
+
+
+def _work_folder(data):
+    work = os.path.join(data, WORK_FOLDER)
+    os.makedirs(work, exist_ok=True)
+    os.environ["TERMINAL_CWD"] = work
+    os.chdir(work)
+    return work
+
+
+# Hermes needs a window of at least 64,000 tokens. The host says the
+# window of the model it would seat for the agent's task on this Mac; Hermes
+# is given that, up to WINDOW_CAP: it condenses a conversation as it nears
+# its window, and a long prompt takes this Mac minutes to read.
+WINDOW_MIN, WINDOW_CAP = 64000, 65536
+
+
+# Where a person's Hermes starts, as Hermes's own settings they may change
+# (the package fixes only models and the internet: managed/config.yaml):
+# a conversation's title is the instant one from its first message (a
+# model's would take the engine's warm place for the conversation, and its
+# second message would read everything again); no background review between
+# turns (each is a model call at the person's place in the line); code runs
+# with the Python Hermes carries (a project's own is not in the sandbox).
+FIRST_SETTINGS = (
+    # Usage stats stay off (managed/config.yaml), so their question is answered
+    # (hermes_cli/observability/shared_metrics_consent.py: an answer and its
+    # offer_version settle it) and never asked.
+    (("telemetry", "shared_metrics", "enabled"), False),
+    (("telemetry", "shared_metrics", "send"), False),
+    (("telemetry", "shared_metrics", "offer_version"), 2),
+    (("auxiliary", "title_generation", "model_upgrade_enabled"), False),
+    (("auxiliary", "background_review", "enabled"), False),
+    (("code_execution", "mode"), "strict"),
+)
+
+
+# The plugin that makes a refusal from NativeCluster's line final
+# (plugins/nativecluster_line): on in the person's own list of plugins at
+# every start, beside any they turn on, since the package's managed scope
+# would replace that whole list.
+LINE_PLUGIN = "nativecluster_line"
+
+
+def _person_config(home):
+    """The person-level config Hermes reads beside the package's: its
+    first settings where the person set none, the agent's model (the
+    group's best for its task until the person picks another of the
+    group's, hermes_cli/nativecluster_models.py), model.context_length
+    from the host's windows and the line's plugin on at every start; the
+    rest is theirs, kept."""
+    import hermes_yaml as yaml  # Hermes's own YAML (ruamel underneath): the package carries no PyYAML
+    from hermes_cli import nativecluster_models as ncm
+
+    offered = ncm.offered()
+    try:
+        window = ncm.window(offered) or nc.models().window("agent") or 0
+    except Exception as e:  # noqa: BLE001
+        print("hermes: the host's window for the agent's task: %s" % e, file=sys.stderr)
+        window = 0
+    if window and window < WINDOW_MIN:
+        print("hermes: the agent's model holds %d tokens here; Hermes needs %d" % (window, WINDOW_MIN), file=sys.stderr)
+    length = min(window, WINDOW_CAP) if window else WINDOW_CAP
+    path = os.path.join(home, "config.yaml")
+    try:
+        with open(path) as f:
+            config = yaml.safe_load(f) or {}
+    except (OSError, yaml.YAMLError):
+        config = {}
+    if not isinstance(config, dict):
+        config = {}
+    changed = False
+    for keys, value in FIRST_SETTINGS + ((("model", "context_length"), length),):
+        node = config
+        for k in keys[:-1]:
+            if not isinstance(node.get(k), dict):
+                node[k] = {}
+            node = node[k]
+        if keys[-1] not in node or (keys == ("model", "context_length") and node[keys[-1]] != value):
+            node[keys[-1]] = value
+            changed = True
+    model = config["model"]
+    agent = _agent_model(model.get("default"), offered)
+    if agent != model.get("default"):
+        model["default"] = agent
+        changed = True
+    if not isinstance(config.get("plugins"), dict):
+        config["plugins"] = {}
+    if not isinstance(config["plugins"].get("enabled"), list):
+        config["plugins"]["enabled"] = []
+    if LINE_PLUGIN not in config["plugins"]["enabled"]:
+        config["plugins"]["enabled"].append(LINE_PLUGIN)
+        changed = True
+    if not changed:
+        return
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        yaml.safe_dump(config, f, sort_keys=False)
+    os.replace(tmp, path)
+
+
+def _agent_model(saved, offered):
+    """The agent's model at a start: the person's pick while the group
+    offers it, else the group's best (the task alone when the host names
+    none). A pick is kept while the host names no model at all (it cannot
+    be asked, or this computer is away from the office): it is the
+    person's, and the kit calls the best in its place meanwhile."""
+    from hermes_cli import nativecluster_models as ncm
+
+    task = ncm.TASK
+    if not ncm.picks_supported():
+        return task  # a kit that calls no pick: the task alone, NativeCluster's best
+    if isinstance(saved, str) and saved.startswith(task + "/"):
+        if not offered or saved[len(task) + 1:] in offered:
+            return saved
+    elif isinstance(saved, str) and saved and saved != task:
+        saved = None  # a model of some other provider's: never this package's
+    return ncm.pick(offered[0]) if offered else (saved or task)
+
+
+async def _conversation_of(receive):
+    """The conversation a turn's body names ({"conversation": "<Hermes's
+    session id>"}), "" for none: an opaque id, never a word anyone wrote."""
+    body = b""
+    while len(body) < 4096:
+        m = await receive()
+        body += m.get("body", b"")
+        if not m.get("more_body"):
+            break
+    try:
+        c = json.loads(body or b"{}").get("conversation", "")
+    except (ValueError, AttributeError):
+        return ""
+    return c if isinstance(c, str) and CONVERSATION_ID.fullmatch(c) else ""
+
+
+def _desktop_file(path):
+    """The file of the desktop interface a path names, None for none (or one
+    outside its folder)."""
+    rel = path.lstrip("/")
+    if not rel or "\x00" in rel:
+        return None
+    full = os.path.normpath(os.path.join(DESKTOP, rel))
+    if not full.startswith(DESKTOP + os.sep) or not os.path.isfile(full):
+        return None
+    return full
+
+
+def _header(scope, name):
+    for k, v in scope.get("headers") or []:
+        if k == name:
+            return v
+    return b""
+
+
+class Front:
+    """What stands between NativeCluster's gate and Hermes's server: the chat
+    page; this process's person alone (the host passes it no one else's
+    request, and this holds it to that); and the request as Hermes's own
+    checks expect a local one (a loopback peer, Host and Origin 127.0.0.1,
+    its session token).
+    The gate has already proven the request came from the host for a
+    signed-in person; a page from another site is refused here, before the
+    Origin is rewritten.
+
+    Whom Hermes's model calls are for: Hermes runs a turn on threads of its
+    own, which carry no request's origin. The page asks POST /nc/turn just
+    before each message it sends, naming the conversation, and that
+    request's ticket is the turn's: every model call Hermes makes then is a
+    job of it that its person waits for (otherwise_acting_for), in the
+    people's lane while the host lets that request's turn last, then behind
+    people, in that conversation (which keeps its reading warm on the
+    engine). Opening the chat's socket starts a turn too."""
+
+    def __init__(self, app, token, person, page):
+        self.app, self.token, self.person, self.page = app, token.encode(), person, page
+        self.turn, self.conversation = None, ""
+        nc.otherwise_acting_for(lambda: self.turn, lambda: self.conversation)
+
+    def _starts_turn(self, scope, conversation=None):
+        t = nc.ticket_of(scope)
+        if t is not None and t.person and t.id:
+            self.turn = nc.for_job(t.person, request=t.id, waits=True)
+        if conversation is not None:
+            self.conversation = conversation
+
+    async def __call__(self, scope, receive, send):
+        kind = scope["type"]
+        if kind not in ("http", "websocket"):
+            return await self.app(scope, receive, send)
+        if not self.person or nc.person_of(scope) != self.person:
+            return await self._refuse(scope, send, "This Hermes is another person's.")
+        origin = _header(scope, b"origin")
+        if origin and urlsplit(origin.decode("latin-1")).netloc.encode("latin-1") != _header(scope, b"host"):
+            return await self._refuse(scope, send, "Hermes answers only its own page.")
+        path = scope.get("path") or "/"
+        if kind == "http" and path in PAGE_PATHS:
+            return await self._desktop(send)
+        if kind == "http" and path == SIMPLE_PATH:
+            return await self._page(send)
+        if kind == "http" and path == BRIDGE_PATH:
+            return await self._file(send, os.path.join(HERE, "nc-bridge.js"))
+        if kind == "http" and not path.startswith("/api/") and scope.get("method") in ("GET", "HEAD"):
+            asset = _desktop_file(path)
+            if asset:
+                return await self._file(send, asset)
+        if kind == "http" and scope.get("path") == TURN_PATH and scope.get("method") == "POST":
+            self._starts_turn(scope, await _conversation_of(receive))
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            return await send({"type": "http.response.body", "body": b""})
+        if kind == "websocket":
+            self._starts_turn(scope)
+        headers = [(k, v) for k, v in scope.get("headers") or []
+                   if k not in (b"host", b"origin", b"x-hermes-session-token", b"authorization")]
+        headers.append((b"host", LOOPBACK))
+        if origin:
+            headers.append((b"origin", b"http://" + LOOPBACK))
+        headers.append((b"x-hermes-session-token", self.token))
+        inner = dict(scope, headers=headers, client=("127.0.0.1", 0), server=("127.0.0.1", 80), scheme="http" if kind == "http" else "ws")
+        if kind == "websocket":
+            # The page's own token, if it sends one, is none: this one is.
+            q = [(k, v) for k, v in parse_qsl((scope.get("query_string") or b"").decode("latin-1"), keep_blank_values=True)
+                 if k != "token"]
+            inner["query_string"] = urlencode(q + [("token", self.token.decode())]).encode("latin-1")
+            # The chat's socket stays open for hours: what it starts acts for
+            # the turn the page last began, not for the socket's own request.
+            with nc.acting_for(None):
+                return await self.app(inner, receive, send)
+        return await self.app(inner, receive, send)
+
+    async def _desktop(self, send):
+        """Hermes's desktop interface, its bridge loaded first."""
+        with open(os.path.join(DESKTOP, "index.html"), encoding="utf-8") as f:
+            page = f.read()
+        boot = ("<script>window.__NC_BASE__ = %s</script><script src=\"./nc-bridge.js\"></script>"
+                % json.dumps(nc.base_path()).replace("<", "\\u003c"))
+        page = page.replace("<head>", "<head>" + boot, 1)
+        await send({"type": "http.response.start", "status": 200, "headers": [
+            (b"content-type", b"text/html; charset=utf-8"), (b"cache-control", b"no-store"),
+            (b"content-security-policy", page_policy())]})
+        await send({"type": "http.response.body", "body": page.encode("utf-8")})
+
+    async def _file(self, send, path):
+        ctype = mimetypes.guess_type(path)[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+            ctype += "; charset=utf-8"
+        with open(path, "rb") as f:
+            body = f.read()
+        await send({"type": "http.response.start", "status": 200, "headers": [
+            (b"content-type", ctype.encode("latin-1")), (b"cache-control", b"no-cache")]})
+        await send({"type": "http.response.body", "body": body})
+
+    async def _page(self, send):
+        body = self.page.replace("__BASE__", json.dumps(nc.base_path())).encode("utf-8")
+        await send({"type": "http.response.start", "status": 200, "headers": [
+            (b"content-type", b"text/html; charset=utf-8"), (b"cache-control", b"no-store")]})
+        await send({"type": "http.response.body", "body": body})
+
+    async def _refuse(self, scope, send, words):
+        if scope["type"] == "websocket":
+            return await send({"type": "websocket.close", "code": 1008})
+        await send({"type": "http.response.start", "status": 403, "headers": [(b"content-type", b"text/plain; charset=utf-8")]})
+        await send({"type": "http.response.body", "body": (words + "\n").encode("utf-8")})
+
+
+# A scheduled job's firing is answered "running" and renewed while it runs.
+JOB_LEASE_SECS = 600
+JOB = re.compile(r"job:([0-9a-f]{1,64})")
+_jobs_lock = threading.Lock()
+_jobs_running = set()  # firings this process is working on
+
+
+def on_wake(f):
+    """NativeCluster's clock says a job is due (its schedule `job:<job id>`,
+    armed by plugins/cron_providers/nativecluster): Hermes runs it the way
+    its own server's "run now" does, as a firing of the person's, behind
+    people, in a conversation of the job's own. The same firing handed over
+    again starts nothing new."""
+    if (f.trigger_id or "").startswith(MESSAGING + ":"):
+        # The clock bringing Hermes back for its messaging: starting the
+        # process was the work (main starts the gateway).
+        return nc.WakeAnswer(jobs=[], outcome="done")
+    m = JOB.fullmatch(f.trigger_id or "")
+    if not m:
+        return nc.WakeAnswer(jobs=[], outcome="done")
+    job_id = m.group(1)
+    with _jobs_lock:
+        if f.id in _jobs_running:
+            return nc.WakeAnswer(jobs=[job_id], running=True, lease_secs=JOB_LEASE_SECS)
+        _jobs_running.add(f.id)
+
+    def work(stop):
+        try:
+            from cron.scheduler_provider import resolve_cron_scheduler
+            from hermes_cli.web_routers.cron import _job_owner_profile
+            from hermes_cli.web_server_cron import _cron_profile_home, _cron_store_scope
+
+            profile = _job_owner_profile(job_id, None)
+            if not profile:
+                return "done"  # the job is gone: its one-shot goes as this firing settles
+            _name, home = _cron_profile_home(profile)
+            with _cron_store_scope(home), nc.conversation("job:" + job_id):
+                resolve_cron_scheduler().fire_due(job_id, adapters=None, loop=None)
+            return "done"
+        finally:
+            with _jobs_lock:
+                _jobs_running.discard(f.id)
+
+    nc.run_firing(nc.host(), f, work, lease_secs=JOB_LEASE_SECS)
+    return nc.WakeAnswer(jobs=[job_id], running=True, lease_secs=JOB_LEASE_SECS)
+
+
+# Hermes's messaging gateway (Telegram) runs in this process
+# (hermes_cli/embedded_gateway.py). Its work is the person this Hermes is
+# for: a message from Telegram is that person's job, behind people. While a
+# platform is set up, Hermes keeps one schedule on NativeCluster's clock,
+# its person's messaging_id every MESSAGING_EVERY seconds, so the clock
+# starts this process again after NativeCluster restarts or stops it: the
+# bot answers on its own, from the main, which never sleeps. Its open
+# connection to Telegram keeps it from being stopped as idle (the host
+# counts a tunnel through the gate).
+MESSAGING, MESSAGING_EVERY = "messaging", 600
+
+
+def messaging_id(person):
+    """The messaging schedule's id for person: one of their own, since every
+    person's Hermes keeps its schedules in the app's one table, where no two
+    people's rows may share an id."""
+    return "%s:%s" % (MESSAGING, hashlib.sha256(person.encode()).hexdigest()[:16])
+
+
+def _messaging(person):
+    """Starts the messaging gateway when a platform is set up, and keeps
+    (or, with none set up, removes) the schedule that brings it back."""
+    from hermes_cli import embedded_gateway
+
+    host = nc.host()
+
+    def keep_schedule():
+        host.put_schedule(person, nc.schedule(messaging_id(person), MESSAGING, nc.every(MESSAGING_EVERY)))
+
+    # Away from the office, a message's turn waits for the office's
+    # computers; its chat is told so at once, in the host's words, and the
+    # answer comes when they are back (Pablo, 2026-10-25: "then we just
+    # explain that it can't reply yet"). A kit from before has no when_away.
+    away = getattr(nc, "when_away", None)
+    embedded_gateway.set_scope(lambda: nc.acting_for(nc.for_job(person)), on_start=keep_schedule,
+                               per_message=(lambda say: away(say)) if away else None)
+    if not embedded_gateway.connected():
+        try:
+            host.remove_schedule(messaging_id(person))
+        except Exception as e:  # noqa: BLE001
+            if "404" not in str(e):  # none was kept
+                print("hermes: the messaging schedule: %s" % e, file=sys.stderr)
+        return
+    embedded_gateway.start()
+
+
+def main():
+    nc.answer_manifest(MANIFEST)
+    # Hermes makes its model calls on threads and pools of its own: each
+    # carries whom its work is for (a person's turn, a job's firing).
+    nc.carry_origin_into_threads()
+    # Python's own table of file types, never the system's files
+    # (/etc/apache2/mime.types), which the sandbox does not let it read: set
+    # up once here, before Hermes or this file asks.
+    mimetypes.knownfiles = []
+    mimetypes.init()
+    for ext, ctype in ((".woff2", "font/woff2"), (".woff", "font/woff"), (".mjs", "text/javascript")):
+        mimetypes.add_type(ctype, ext)
+    launched = nc.launch()
+    token = _setup(launched)
+
+    from hermes_cli import web_server
+    from hermes_cli.web_server import app
+
+    # What `hermes serve` does before it binds, for a local bind: the
+    # token-only auth gate, the Host it checks against, no port of its own.
+    web_server._configure_auth_gate("127.0.0.1", False, None, None)
+    app.state.bound_host = "127.0.0.1"
+    app.state.bound_port = None
+    app.state.initial_profile = ""
+    app.state.serves_spa = False
+    try:
+        from tui_gateway.server import install_exit_flush_signal_handlers
+
+        install_exit_flush_signal_handlers()
+    except Exception as e:  # noqa: BLE001
+        print("hermes: exit-flush handlers not installed: %s" % e, file=sys.stderr)
+
+    # Hermes's own skills, where it keeps a person's (HERMES_HOME/skills), as
+    # its installer does on the first run.
+    try:
+        from tools.skills_sync import sync_skills
+
+        sync_skills(quiet=True)
+    except Exception as e:  # noqa: BLE001
+        print("hermes: Hermes's own skills were not set up: %s" % e, file=sys.stderr)
+
+    with open(os.path.join(HERE, "chat.html"), encoding="utf-8") as f:
+        page = f.read()
+    person = nc.process_person()
+    if not person:
+        print("hermes: NativeCluster named no person for this process; it answers no one", file=sys.stderr)
+    # Hermes's jobs on NativeCluster's clock: each enabled one armed now, the
+    # rest as they change (cron.provider: nativecluster, managed/config.yaml).
+    try:
+        from cron.scheduler_provider import resolve_cron_scheduler
+
+        resolve_cron_scheduler().start(threading.Event())
+    except Exception as e:  # noqa: BLE001
+        print("hermes: scheduled jobs were not armed: %s" % e, file=sys.stderr)
+    try:
+        if person:
+            _messaging(person)
+    except Exception as e:  # noqa: BLE001 — Hermes serves without it
+        print("hermes: the messaging gateway did not start: %s" % e, file=sys.stderr)
+    nc.serve_asgi(Front(app, token, person, page), launched=launched, on_wake=on_wake,
+                  ws_ping_interval=None, ws_max_size=web_server._DESKTOP_ATTACHMENT_WS_MAX_BYTES)
+
+
+if __name__ == "__main__":
+    main()

@@ -23,6 +23,7 @@ import type { GatewayRequester } from '@/lib/yolo-session'
 import { ackFreeTierNotice } from './free-tier'
 import { activeGatewayConnectionId } from './gateway'
 import { $gatewayReadyAt } from './live-sync'
+import { $nativeClusterSignIn, nativeClusterFirstScreenDone } from './native-cluster-sign-in'
 import { clearFreeTierIntro } from './onboarding'
 import { $decideExit } from './onboarding-intro'
 import { $onboardingPhase } from './onboarding-phase'
@@ -256,6 +257,26 @@ async function readAndStart(
 
     const state = await request<OnboardingRunStateResult>('onboarding.state', params, NO_DEADLINE)
     disarm()
+
+    // NativeCluster: its first screen (the sign-in, then the model) comes before the guided setup,
+    // whose chat starts with the tools the sign-in brings. It holds the other first-run surfaces
+    // (its presence) and lifts the connecting overlay (the decision) while it is up.
+    if (!released && $nativeClusterSignIn.get() !== 'done') {
+      setOnboardingSurfaceActive('first-screen', true)
+      markOnboardingDecided()
+
+      try {
+        await nativeClusterFirstScreenDone()
+
+        if (state.run && state.eligible) {
+          await startOnboarding(request, resume, { ...options, freshLaunch: true })
+        }
+      } finally {
+        setOnboardingSurfaceActive('first-screen', false)
+      }
+
+      return
+    }
 
     if (!released && state.run && state.eligible) {
       await startOnboarding(request, resume, { ...options, freshLaunch: true })

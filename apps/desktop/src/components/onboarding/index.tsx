@@ -11,6 +11,7 @@ import { getGlobalModelOptions } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { Check, ChevronDown, ChevronLeft, KeyRound, Loader2 } from '@/lib/icons'
 import { isSubmitEnter } from '@/lib/ime'
+import { NATIVE_CLUSTER_COPY, onNativeCluster } from '@/lib/native-cluster'
 import { isProviderSetupErrorMessage } from '@/lib/provider-setup-errors'
 import { cn } from '@/lib/utils'
 import { $desktopBoot, type DesktopBootState } from '@/store/boot'
@@ -18,6 +19,7 @@ import { $freeTierStatus, FREE_TIER_MODEL, freeTierSetupFailure } from '@/store/
 import { openFreeTierSignIn } from '@/store/free-tier-sign-in'
 import { $setupReadyTick } from '@/store/live-sync'
 import { $localModelsEnabled } from '@/store/local-models-flag'
+import { $nativeClusterSignIn, checkNativeClusterSignIn } from '@/store/native-cluster-sign-in'
 import {
   $desktopOnboarding,
   ackFreeTierIntro,
@@ -31,8 +33,10 @@ import {
   type OnboardingContext,
   peekPendingProviderOAuth,
   refreshOnboarding,
+  refreshOnboardingProviders,
   saveOnboardingApiKey,
   setOnboardingMode,
+  showTheGroupsModel,
   startManualOnboarding,
   startProviderOAuth
 } from '@/store/onboarding'
@@ -206,6 +210,10 @@ export function DesktopOnboardingOverlay({
   const { t } = useI18n()
   const onboarding = useStore($desktopOnboarding)
   const boot = useStore($desktopBoot)
+  // NativeCluster: this screen comes first, Hermes's sign-in and then the model, until both are
+  // answered (store/native-cluster-sign-in.ts); the setup chat waits for it.
+  const nativeClusterSignIn = useStore($nativeClusterSignIn)
+  const nativeClusterFirst = nativeClusterSignIn === 'needed' && !onboarding.manual
   useStore($onboardingSurfaces)
   const onCompletedRef = useRef(onCompleted)
   onCompletedRef.current = onCompleted
@@ -291,6 +299,20 @@ export function DesktopOnboardingOverlay({
     }
   }, [ctx, enabled, onboarding.requested])
 
+  useEffect(() => {
+    if (enabled) {
+      void checkNativeClusterSignIn(ctx.scope)
+    }
+  }, [ctx.scope, enabled])
+
+  // Hermes reads its sign-in rows only when no provider is set up; on
+  // NativeCluster one always is, so the first screen reads them itself.
+  useEffect(() => {
+    if (enabled && nativeClusterFirst && onboarding.providers === null) {
+      void refreshOnboardingProviders()
+    }
+  }, [enabled, nativeClusterFirst, onboarding.providers])
+
   // The boot bootstrap re-announces `setup.ready` when a background retry of
   // the free-tier set-up succeeds after a failed first attempt. A picker that
   // is up only because that set-up failed re-checks readiness and gives way
@@ -357,7 +379,7 @@ export function DesktopOnboardingOverlay({
     }
   }, [ctx, onboarding.flow.status, onboarding.manual, onboarding.providers])
 
-  if (!onboarding.manual && onboardingSurfaceActive()) {
+  if (!onboarding.manual && onboardingSurfaceActive() && !nativeClusterFirst) {
     return null
   }
 
@@ -366,7 +388,7 @@ export function DesktopOnboardingOverlay({
   // do we know whether to dismiss (true) or surface the picker (false).
   // EXCEPTION: manual mode (user opened the selector from a working app to
   // add/switch a provider) shows the overlay regardless of configured state.
-  if (onboarding.configured === true && !onboarding.manual && !onboarding.freeTierReady) {
+  if (onboarding.configured === true && !onboarding.manual && !onboarding.freeTierReady && !nativeClusterFirst) {
     return null
   }
 
@@ -378,7 +400,19 @@ export function DesktopOnboardingOverlay({
   // reported a provider setup error), never by a passive readiness round. Now
   // that the skip is durable, without this a genuinely broken provider could
   // leave the user with a prompt that silently refuses to send and no picker.
-  if (onboarding.firstRunSkipped && !onboarding.requested && !onboarding.manual && !onboarding.freeTierReady) {
+  if (
+    onboarding.firstRunSkipped &&
+    !onboarding.requested &&
+    !onboarding.manual &&
+    !onboarding.freeTierReady &&
+    !nativeClusterFirst
+  ) {
+    return null
+  }
+
+  // Hermes on NativeCluster is configured from its first launch (its models
+  // are the group's), so the screen shows only while its first screen is owed.
+  if (onNativeCluster() && !onboarding.manual && !nativeClusterFirst) {
     return null
   }
 
@@ -407,7 +441,10 @@ export function DesktopOnboardingOverlay({
   // configured, so there is no picker to show and no runtime gate to wait on.
   // A manual open (the user asked for the picker) outranks it.
   const freeTierIntro = onboarding.freeTierReady && !onboarding.manual && flow.status === 'idle'
-  const ready = freeTierIntro || onboarding.manual || (enabled && onboarding.configured === false)
+
+  const ready =
+    freeTierIntro || onboarding.manual || (enabled && (nativeClusterFirst || onboarding.configured === false))
+
   const showPicker = !freeTierIntro && (flow.status === 'idle' || flow.status === 'success')
   // The final "you're in" screen drops the card chrome and floats centered on
   // the surface — same bare, cinematic treatment as the connecting overlay.
@@ -454,7 +491,9 @@ export function DesktopOnboardingOverlay({
         ) : null}
         <div className="grid gap-3 p-5">
           {reason ? <ReasonNotice reason={reason} /> : null}
-          {ready && showPicker && !freeTierIntro && !onboarding.manual ? <FreeTierSetupNotice ctx={ctx} /> : null}
+          {ready && showPicker && !freeTierIntro && !onboarding.manual && !onNativeCluster() ? (
+            <FreeTierSetupNotice ctx={ctx} />
+          ) : null}
           {ready ? (
             freeTierIntro ? (
               <FreeTierReadyPanel leaving={leaving} onDismiss={dismissFreeTierIntro} />
@@ -579,7 +618,9 @@ function Header() {
   return (
     <div className="bg-(--ui-chat-bubble-background) px-5 pt-5 pb-1">
       <h2 className="text-[0.9375rem] font-semibold tracking-tight">{t.onboarding.headerTitle}</h2>
-      <p className="mt-1 max-w-xl text-[0.8125rem] leading-5 text-(--ui-text-tertiary)">{t.onboarding.headerDesc}</p>
+      <p className="mt-1 max-w-xl text-[0.8125rem] leading-5 text-(--ui-text-tertiary)">
+        {onNativeCluster() ? NATIVE_CLUSTER_COPY.headerDesc : t.onboarding.headerDesc}
+      </p>
     </div>
   )
 }
@@ -621,6 +662,42 @@ export function Picker({ ctx }: { ctx: OnboardingContext }) {
   const ordered = useMemo(() => (providers ? sortProviders(providers) : []), [providers])
   const hasOauth = ordered.length > 0
   const apiKeyOptions = useApiKeyCatalog(ctx.scope)
+
+  // NativeCluster: the group's models do the thinking, so the one account on
+  // offer is Nous's, for its connectors and tools; no other provider, key or
+  // local model has anything to run here. Putting it off goes on to the model.
+  if (onNativeCluster()) {
+    const nous = ordered.find(p => p.id === FEATURED_ID) ?? null
+
+    return (
+      <div className="grid gap-2">
+        <div className="grid gap-2 p-1">
+          {nous ? (
+            <FeaturedProviderRow
+              onSelect={p => void startProviderOAuth(p, ctx)}
+              pitch={NATIVE_CLUSTER_COPY.featuredPitch}
+              provider={nous}
+            />
+          ) : (
+            <Status>{t.onboarding.lookingUpProviders}</Status>
+          )}
+        </div>
+        {manual ? null : (
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <Button
+              className="font-medium"
+              onClick={() => void showTheGroupsModel(ctx)}
+              size="xs"
+              type="button"
+              variant="text"
+            >
+              {NATIVE_CLUSTER_COPY.signInLater}
+            </Button>
+          </div>
+        )}
+      </div>
+    )
+  }
 
   // localEndpoint forces the key form regardless of `mode` (which a manual
   // provider refresh may flip back to 'oauth'); it preselects the local option

@@ -1,0 +1,14 @@
+name: nativecluster_line
+description: >-
+  NativeCluster — a model call NativeCluster's line refused (this Mac's
+  switch is off, or the cluster is out of reach) is final: Hermes says the
+  line's own words at once ("connect to the office network") instead of
+  retrying as if the server were overloaded. Inert outside NativeCluster.
+version: 1.0.0
+author: NativeCluster
+kind: standalone
+platforms:
+  - linux
+  - macos
+provides_hooks:
+  - transform_api_error_classification

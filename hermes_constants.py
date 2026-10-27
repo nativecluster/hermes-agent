@@ -838,6 +838,11 @@ def socket_safe_tmpdir() -> str:
     ``TMPDIR`` never does and a deep profile home may not, so those fall back to the OS
     default root for sockets only (everything else stays in the scratch dir)."""
     import tempfile
+    # NativeCluster: the app's own short folder for sockets (NC_APP_SOCKETS), the only
+    # place its sandbox lets it make one.
+    nc_sockets = os.environ.get("HERMES_NC_SOCKETS")
+    if nc_sockets:
+        return nc_sockets
     if sys.platform == "darwin":
         return "/tmp"  # no-tmp: ok — AF_UNIX 104-byte socket path limit on darwin
     candidate = tempfile.gettempdir()

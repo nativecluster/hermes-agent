@@ -189,7 +189,10 @@ def _notify_cron_provider_for_profile(target_profile: Optional[str]) -> None:
         with _cron_store_scope(home):
             provider = resolve_cron_scheduler()
             external = not isinstance(provider, InProcessCronScheduler)
-            if external and sum(1 for p in _cron_profile_dicts() if p.get("name")) > 1:
+            # NativeCluster: a provider whose reconcile touches only the mutated profile's own
+            # one-shots (profile_scoped_reconcile) is safe to reconcile among many profiles.
+            scoped = getattr(provider, "profile_scoped_reconcile", False) is True
+            if external and not scoped and sum(1 for p in _cron_profile_dicts() if p.get("name")) > 1:
                 _log.warning(
                     "Skipping cron provider reconcile for profile %s: "
                     "external provider '%s' reconcile is not "

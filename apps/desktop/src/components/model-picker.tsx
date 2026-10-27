@@ -16,6 +16,7 @@ import { type ReactElement, useMemo, useRef, useState } from 'react'
 import { useI18n } from '@/i18n'
 import { catalogProviderMatches, modelOptionsQueryKey, requestModelOptions } from '@/lib/model-options'
 import { currentPickerSelection } from '@/lib/model-status-label'
+import { onNativeCluster } from '@/lib/native-cluster'
 import { accountResetMs, formatReset, modelResetMs } from '@/lib/provider-limit'
 import { foldIncludes, normalize } from '@/lib/text'
 import { formatPercentUsed, formatResetsIn } from '@/lib/usage-percent'
@@ -228,12 +229,18 @@ export function ModelPickerDialog({
         </Command>
 
         <DialogFooter className="flex-row items-center justify-end gap-2 bg-card p-3">
-          <Button className="mr-auto" onClick={enterSlug} variant="ghost">
-            {copy.addCustomModelAction}
-          </Button>
-          <Button onClick={addProvider} variant="ghost">
-            {copy.addProvider}
-          </Button>
+          {onNativeCluster() ? (
+            <span className="mr-auto" />
+          ) : (
+            <>
+              <Button className="mr-auto" onClick={enterSlug} variant="ghost">
+                {copy.addCustomModelAction}
+              </Button>
+              <Button onClick={addProvider} variant="ghost">
+                {copy.addProvider}
+              </Button>
+            </>
+          )}
           <Button onClick={() => onOpenChange(false)} variant="outline">
             {t.common.cancel}
           </Button>

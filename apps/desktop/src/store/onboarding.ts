@@ -16,6 +16,7 @@ import {
 } from '@/hermes'
 import { translateNow } from '@/i18n'
 import { restOfLongPollGap } from '@/lib/long-poll'
+import { onNativeCluster } from '@/lib/native-cluster'
 import { isProviderSetupErrorMessage } from '@/lib/provider-setup-errors'
 import { evaluateRuntimeReadiness, type RuntimeReadinessResult } from '@/lib/runtime-readiness'
 import {
@@ -28,6 +29,7 @@ import {
 import { showFreeTierSignInResult } from '@/store/free-tier-sign-in'
 import { $gatewayBootGeneration } from '@/store/live-sync'
 import { setMainModelAssignment } from '@/store/model-assignment'
+import { finishNativeClusterSignIn } from '@/store/native-cluster-sign-in'
 import { dismissNotification, notify, notifyError } from '@/store/notifications'
 import { afterOnboardingSurfaceClear, onboardingSurfaceOpen } from '@/store/onboarding-presence'
 import { captureOnboardingScope, type OnboardingScope } from '@/store/onboarding-scope'
@@ -434,6 +436,10 @@ async function completeWithModelConfirm(
   // where we intentionally don't validate the key (it blocked too many users).
   ignoreRuntimeGate = false
 ) {
+  if (onNativeCluster()) {
+    return showTheGroupsModel(ctx, providerLabel)
+  }
+
   const generation = flowGeneration
 
   // Scoped readiness reads fresh credentials; reload.env only mutates the
@@ -518,6 +524,49 @@ async function completeWithModelConfirm(
     status: 'confirming_model',
     providerSlug: defaults.providerSlug,
     currentModel: defaults.defaultModel,
+    label: providerLabel,
+    saving: false
+  })
+}
+
+/** The confirm card's label for the office's models, when no sign-in came first ("… connected"). */
+export const NATIVE_CLUSTER_MODELS_LABEL = 'Your office’s models'
+
+/**
+ * NativeCluster: the model step of Hermes's first screen. A sign-in carries Nous's connectors and
+ * tools, never the model that thinks, which stays the group's (the person's pick among the group's
+ * models, or the best of them). So nothing is assigned here: the confirm card shows the agent's model
+ * as it is, its Change lists the group's models, and Begin ends the first screen. It follows a Nous
+ * sign-in, or stands alone when the sign-in is put off.
+ */
+export async function showTheGroupsModel(ctx: OnboardingContext, providerLabel = NATIVE_CLUSTER_MODELS_LABEL) {
+  const generation = flowGeneration
+
+  if (!ctx.scope?.profile) {
+    await ctx.requestGateway('reload.env').catch(() => undefined)
+  }
+
+  const options = await getGlobalModelOptions({ explicitOnly: false }, ctx.scope).catch(() => null)
+
+  if (generation !== flowGeneration) {
+    return
+  }
+
+  const model = String(options?.model || '').trim()
+
+  if (!model) {
+    notifyReady(providerLabel)
+    finishNativeClusterSignIn()
+    completeDesktopOnboarding(true)
+    ctx.onCompleted?.()
+
+    return
+  }
+
+  setFlow({
+    status: 'confirming_model',
+    providerSlug: String(options?.provider || 'custom'),
+    currentModel: model,
     label: providerLabel,
     saving: false
   })
@@ -1430,6 +1479,10 @@ export async function confirmOnboardingModel(ctx: OnboardingContext) {
   // No success toast here: the confirm-model screen already showed "<provider>
   // connected." notifyReady is reserved for completion paths that SKIP this
   // screen (no-default fallthrough, local endpoint) so feedback isn't lost.
+  if (onNativeCluster()) {
+    finishNativeClusterSignIn()
+  }
+
   completeDesktopOnboarding(true)
   ctx.onCompleted?.()
 }

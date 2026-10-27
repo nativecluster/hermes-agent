@@ -91,6 +91,26 @@ def build_models_payload(
     custom-endpoint discovery budget ``for_picker`` otherwise implies (1.5s vs 5s) — ``None`` keeps
     the coupling, ``False`` retains the full 5s budget (#103843)."""
     from hermes_cli.model_switch import list_authenticated_providers
+    from hermes_cli import nativecluster_models
+
+    if nativecluster_models.enabled():
+        # NativeCluster: the menu offers the group's own models, and only those
+        # (hermes_cli/nativecluster_models.py).
+        rows = nativecluster_models.rows(ctx.current_provider, ctx.current_model)
+        if picker_hints:
+            _apply_picker_hints(rows)
+        if capabilities or featured:
+            try:
+                from hermes_cli.config import load_config_readonly
+
+                metadata_config = load_config_readonly()
+            except Exception:
+                metadata_config = None
+            if capabilities:
+                _apply_capabilities(rows, metadata_config=metadata_config)
+            if featured:
+                _apply_featured(rows, metadata_config=metadata_config)
+        return {"providers": rows, "model": ctx.current_model, "provider": ctx.current_provider}
 
     rows = list_authenticated_providers(
         current_provider=ctx.current_provider, current_base_url=ctx.current_base_url,
@@ -248,6 +268,11 @@ def build_model_options_payload(
         refresh=refresh, probe_custom_providers=refresh, probe_current_custom_provider=not refresh,
         non_blocking_catalogs=not refresh,
     )
+    from hermes_cli import nativecluster_models
+
+    # NativeCluster: the group's models have no limits, usage or price to read.
+    if nativecluster_models.enabled():
+        return payload
     _apply_limits(payload["providers"])
     _apply_usage(payload["providers"])
     if not refresh:

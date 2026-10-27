@@ -336,6 +336,23 @@ async def cancel_mcp_oauth_flow(flow_id: str, request: Request):
     return {"ok": True, "status": flow.snapshot()["status"]}
 
 
+def _interface_flow(state: Optional[str]):
+    """A sign-in the desktop interface started over /api/ws whose redirect
+    names this route (NativeCluster: the interface's own origin, where no
+    loopback listener can be), found by its state alone."""
+    if state is None:
+        return None
+    from tui_gateway import mcp_oauth_sessions
+    with mcp_oauth_sessions._sessions_lock:
+        flows = [rec["flow"] for rec in mcp_oauth_sessions._sessions.values()]
+    return next(
+        (f for f in flows
+         if f.status == "authorization_required" and f.expected_state is not None
+         and secrets.compare_digest(f.expected_state, state)),
+        None,
+    )
+
+
 @router.get("/api/mcp/oauth/callback/{server_name:path}")
 async def mcp_oauth_callback(
     server_name: str,
@@ -355,6 +372,8 @@ async def mcp_oauth_callback(
          if c.expected_state is not None and state is not None and secrets.compare_digest(c.expected_state, state)),
         None,
     )
+    if flow is None:
+        flow = _interface_flow(state)
     if flow is None:
         return HTMLResponse("<h1>OAuth flow expired</h1><p>Return to Hermes and try again.</p>", status_code=404)
     try:

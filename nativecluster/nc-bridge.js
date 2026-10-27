@@ -1,0 +1,294 @@
+// Hermes's desktop interface in a browser, on NativeCluster.
+//
+// Hermes's desktop app is this same web interface inside Electron, which
+// hands the page a bridge (window.hermesDesktop) to its backend and to the
+// Mac. On NativeCluster the backend is the Hermes server behind this page's
+// own origin, and the Mac's side is the browser's: this file is that bridge.
+// The backend's address, socket and token are this origin's (NativeCluster's
+// gate adds the token; the page never holds it). What only a desktop window
+// can do (other windows, the tray, SSH hosts, local folders, the pet) answers
+// that it is not available here, and the interface goes on without it.
+;(function () {
+  'use strict'
+  var BASE = (window.__NC_BASE__ || '').replace(/\/+$/, '')
+  var ORIGIN = location.origin + BASE
+  var WS = ORIGIN.replace(/^http/, 'ws') + '/api/ws'
+  // What a call of a desktop-only part answers: nothing, which the interface
+  // reads as "none here" (its code asks `x?.y` of these).
+  var NOT_HERE = undefined
+  var noop = function () {}
+  var mcpWaits = {}
+  var listen = function () {
+    return noop
+  }
+
+  var connection = {
+    baseUrl: ORIGIN,
+    token: '',
+    wsUrl: WS,
+    isFullscreen: false,
+    isMaximized: false,
+    mode: 'local',
+    source: 'local',
+    nativeOverlayWidth: 0,
+    customWindowControls: false,
+    logs: []
+  }
+  // The one backend this window has: NativeCluster's Hermes, as the desktop
+  // app's registry of connections would list it.
+  var registry = {
+    version: 1,
+    primary: 'local',
+    launchMode: 'primary',
+    lastUsed: 'local',
+    secureTokenStorage: true,
+    connections: [{ id: 'local', kind: 'local', label: 'NativeCluster', tokenSet: true, tokenPreview: null }]
+  }
+  // Hermes is installed already: no first-run install to show.
+  var installed = {
+    active: false,
+    manifest: null,
+    stages: {},
+    error: null,
+    log: [],
+    startedAt: null,
+    completedAt: null,
+    setupChoice: null,
+    unsupportedPlatform: null
+  }
+  var bootDone = {
+    error: null,
+    fakeMode: false,
+    message: 'Hermes is ready',
+    phase: 'ready',
+    progress: 1,
+    running: false,
+    retryable: false,
+    timestamp: Date.now()
+  }
+
+  // REST calls go to the Hermes server through this origin.
+  function api(req) {
+    var init = { method: req.method || (req.body !== undefined || req.upload ? 'POST' : 'GET'), headers: {} }
+    if (req.upload) {
+      var fd = new FormData()
+      fd.append('file', new Blob([req.upload.bytes], { type: req.upload.contentType || 'application/octet-stream' }), req.upload.filename)
+      init.body = fd
+    } else if (req.body !== undefined) {
+      init.headers['Content-Type'] = 'application/json'
+      init.body = JSON.stringify(req.body)
+    }
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null
+    var timer = ctl && req.timeoutMs ? setTimeout(function () { ctl.abort() }, req.timeoutMs) : null
+    if (ctl) init.signal = ctl.signal
+    return fetch(BASE + req.path, init).then(function (r) {
+      return r.text().then(function (text) {
+        var data
+        try {
+          data = text ? JSON.parse(text) : null
+        } catch (e) {
+          data = text
+        }
+        if (!r.ok) {
+          var why = (data && (data.detail || data.error || data.message)) || r.statusText || 'HTTP ' + r.status
+          var err = new Error(typeof why === 'string' ? why : JSON.stringify(why))
+          err.status = r.status
+          err.body = data
+          throw err
+        }
+        return data
+      })
+    }).finally(function () {
+      if (timer) clearTimeout(timer)
+    })
+  }
+
+  function notify(n) {
+    try {
+      if (!('Notification' in window)) return Promise.resolve(false)
+      var show = function () {
+        new Notification((n && n.title) || 'Hermes', { body: (n && (n.body || n.subtitle)) || '' })
+        return true
+      }
+      if (Notification.permission === 'granted') return Promise.resolve(show())
+      if (Notification.permission === 'denied') return Promise.resolve(false)
+      return Notification.requestPermission().then(function (p) { return p === 'granted' && show() })
+    } catch (e) {
+      return Promise.resolve(false)
+    }
+  }
+
+  var impl = {
+    glassSupported: false,
+    translucencySupported: false,
+    localModelsEnabled: false,
+    // A fresh install's first run is the backend's to know (onboarding.state),
+    // and a person's look is read from the backend once it answers.
+    assumeFreshInstall: false,
+    localSkin: null,
+    // Its models are the group's: the model menus list those alone, and
+    // offer no other provider (lib/native-cluster.ts).
+    nativeCluster: true,
+    getConnection: function () { return Promise.resolve(connection) },
+    getConnectionFor: function () { return Promise.resolve(connection) },
+    getGatewayWsUrl: function () { return Promise.resolve(WS) },
+    getGatewayWsUrlFor: function () { return Promise.resolve(WS) },
+    getProfileRoutes: function () { return Promise.resolve([]) },
+    revalidateConnection: function () { return Promise.resolve({ ok: true, rebuilt: false }) },
+    touchBackend: function () { return Promise.resolve({ ok: true }) },
+    getPoolLimits: function () { return Promise.resolve({ maxBackends: 1, idleMs: 0 }) },
+    setPoolLimits: function () { return Promise.resolve({ ok: false, limits: { maxBackends: 1, idleMs: 0 } }) },
+    getBootProgress: function () { return Promise.resolve(bootDone) },
+    onBootProgress: function (cb) {
+      setTimeout(function () { cb(bootDone) }, 0)
+      return noop
+    },
+    claimAmbientCue: function () { return Promise.resolve(true) },
+    getBootstrapState: function () { return Promise.resolve(installed) },
+    onBootstrapEvent: listen,
+    getAgentRoster: function () {
+      return Promise.resolve({ agents: [], sources: [{ connectionId: 'local', label: 'NativeCluster', kind: 'local', reachable: true }] })
+    },
+    connections: {
+      list: function () { return Promise.resolve(registry) },
+      save: function () { return Promise.resolve({ ok: false, connection: registry.connections[0], registry: registry }) },
+      remove: function () { return Promise.resolve({ ok: false, registry: registry }) },
+      setPrimary: function () { return Promise.resolve({ ok: false, registry: registry }) },
+      setLaunchMode: function () { return Promise.resolve({ ok: false, registry: registry }) },
+      setLastUsed: function () { return Promise.resolve({ ok: true, registry: registry }) },
+      test: function () { return Promise.resolve({ ok: true }) },
+      updateAll: function () { return Promise.resolve({ ok: true, results: [] }) },
+      onChanged: listen
+    },
+    settings: {
+      getDefaultProjectDir: function () { return Promise.resolve({ defaultLabel: 'Hermes', dir: null, resolvedCwd: '' }) },
+      pickDefaultProjectDir: function () { return Promise.resolve({ canceled: true, dir: null }) },
+      setDefaultProjectDir: function () { return Promise.resolve({ dir: null }) }
+    },
+    zoom: {
+      get: function () { return Promise.resolve({ level: 0, percent: 100 }) },
+      factor: function () { return 1 },
+      set: function () { return Promise.resolve({ level: 0, percent: 100 }) },
+      onChanged: listen
+    },
+    themes: {
+      fetchMarketplace: function () { return Promise.reject(new Error('not available in NativeCluster')) },
+      searchMarketplace: function () { return Promise.resolve([]) }
+    },
+    dataUrlReadMax: {
+      get: function () { return Promise.resolve({ defaultMaxMb: 25, maxBytes: 25 << 20, maxMb: 25 }) },
+      set: function () { return Promise.resolve({ defaultMaxMb: 25, maxBytes: 25 << 20, maxMb: 25 }) }
+    },
+    windowControls: { custom: false, minimize: noop, toggleMaximize: noop, close: noop },
+    profile: {
+      getDefault: function () { return Promise.resolve(null) },
+      setDefault: function (route) { return Promise.resolve(route) },
+      onDefaultChanged: listen,
+      get: function () { return Promise.resolve({ profile: null }) },
+      remember: function () { return Promise.resolve({ profile: null }) },
+      set: function () { return Promise.resolve({ profile: null }) }
+    },
+    api: api,
+    notify: notify,
+    // An MCP server's sign-in comes back to this origin, to Hermes's own
+    // callback route, which finds the sign-in by its state and completes it:
+    // nothing listens anywhere else (the sandbox lets nothing), and nothing
+    // is relayed, so wait only ends when the interface lets go of it.
+    mcpOauth: {
+      listen: function () {
+        var id = 'nc-' + Date.now().toString(36) + Math.random().toString(36).slice(2)
+        return Promise.resolve({ id: id, redirectUri: ORIGIN + '/api/mcp/oauth/callback/_session' })
+      },
+      wait: function (id) {
+        return new Promise(function (resolve) { mcpWaits[id] = resolve })
+      },
+      cancel: function (id) {
+        var done = mcpWaits[id]
+        delete mcpWaits[id]
+        if (done) done({})
+        return Promise.resolve(true)
+      }
+    },
+    openExternal: function (url) {
+      window.open(url, '_blank', 'noopener')
+      return Promise.resolve(true)
+    },
+    openPreviewInBrowser: function (url) {
+      window.open(url, '_blank', 'noopener')
+      return Promise.resolve(true)
+    },
+    writeClipboard: function (text) {
+      return navigator.clipboard.writeText(String(text)).then(function () { return true }, function () { return false })
+    },
+    readClipboard: function () {
+      return navigator.clipboard.readText().catch(function () { return '' })
+    },
+    getRecentLogs: function () { return Promise.resolve([]) },
+    reportRendererError: noop,
+    setActiveWork: noop,
+    setTitleBarTheme: noop,
+    setNativeTheme: noop,
+    setTranslucency: noop,
+    setKeepAwake: noop,
+    setPreviewShortcutActive: noop,
+    setActiveConnectionRoute: noop,
+    signalDeepLinkReady: function () { return Promise.resolve(true) }
+  }
+
+  // What Hermes's interface counts on the desktop app to have (the members
+  // apps/desktop/src/global.d.ts declares required, Hermes 0.22.5). One of
+  // these this bridge does not carry answers NOT_HERE; any other member it
+  // does not carry is absent, as in a browser, so the interface takes its
+  // own way without it (an image draft's journal in the page's storage, say).
+  var REQUIRED = {}
+  ;[
+    'getConnection', 'getProfileRoutes', 'revalidateConnection',
+    'getGatewayWsUrl', 'openSessionWindow', 'openSessionInTerminal',
+    'openWindow', 'openBrowserWindow', 'onBrowserPopoutClosed',
+    'claimAmbientCue', 'windowControls', 'petOverlay', 'quickEntry',
+    'getBootProgress', 'getConnectionConfig', 'saveConnectionConfig',
+    'applyConnectionConfig', 'testConnectionConfig',
+    'getSecretStorageEncryption', 'setSecretStorageEncryption', 'connections',
+    'sshConfigHosts', 'sshResolveHost', 'probeConnectionConfig',
+    'oauthLoginConnectionConfig', 'oauthLogoutConnectionConfig', 'cloud',
+    'profile', 'api', 'notify', 'requestMicrophoneAccess', 'readFileDataUrl',
+    'readFileText', 'selectPaths', 'writeClipboard', 'readClipboard',
+    'saveImageFromUrl', 'saveImageBuffer', 'savePastedText',
+    'saveClipboardImage', 'getPathForFile', 'normalizePreviewTarget',
+    'watchPreviewFile', 'stopPreviewFileWatch', 'openExternal',
+    'fetchLinkTitle', 'sanitizeWorkspaceCwd', 'settings', 'revealLogs',
+    'getRecentLogs', 'readDir', 'terminal', 'onPreviewFileChanged',
+    'onBackendExit', 'onBootProgress', 'getBootstrapState',
+    'continueBootstrapLocal', 'resetBootstrap', 'updateHold', 'repairBootstrap',
+    'cancelBootstrap', 'onBootstrapEvent', 'getVersion', 'getSyncStatus',
+    'updates', 'uninstall', 'themes', 'findInPage', 'stopFindInPage',
+    'onFoundInPage', 'onOpenFindBarRequested'
+  ].forEach(function (k) { REQUIRED[k] = true })
+
+  // A required member's stand-in: a listener's registration returns its
+  // removal; a call answers NOT_HERE; a group of calls is more of the same.
+  function stub(name) {
+    var fn = function () {}
+    return new Proxy(fn, {
+      get: function (t, k) {
+        if (k === 'then' || typeof k === 'symbol') return undefined
+        return stub(name + '.' + String(k))
+      },
+      apply: function (t, self, args) {
+        for (var i = 0; i < args.length; i++) {
+          if (typeof args[i] === 'function') return noop
+        }
+        return Promise.resolve(NOT_HERE)
+      }
+    })
+  }
+
+  window.hermesDesktop = new Proxy(impl, {
+    get: function (t, k) {
+      if (k in t) return t[k]
+      if (typeof k !== 'string' || !REQUIRED[k]) return undefined
+      if (/^on[A-Z]/.test(k)) return listen
+      return stub(k)
+    }
+  })
+})()

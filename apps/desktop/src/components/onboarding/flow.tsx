@@ -9,6 +9,8 @@ import { Loader } from '@/components/ui/loader'
 import { getGlobalModelOptions, profileScopeKey } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { ExternalLink, Loader2 } from '@/lib/icons'
+import { displayModelName } from '@/lib/model-status-label'
+import { onNativeCluster } from '@/lib/native-cluster'
 import { cn } from '@/lib/utils'
 import {
   cancelOnboardingFlow,
@@ -245,7 +247,14 @@ function ConfirmingModelPanel({
   ctx: OnboardingContext
 }) {
   const { t } = useI18n()
-  const scrambledModel = useScramble(flow.currentModel, leaving)
+
+  // NativeCluster's models go by the group's name for them (agent/<model> is
+  // the kit's form for a pick), shown as the model menu shows them.
+  const scrambledModel = useScramble(
+    onNativeCluster() ? displayModelName(flow.currentModel) : flow.currentModel,
+    leaving
+  )
+
   const scrambledBegin = useScramble(t.onboarding.startChatting, leaving)
   // Local state controls whether the model picker dialog is open.
   // We reuse the existing ModelPickerDialog component (the same picker

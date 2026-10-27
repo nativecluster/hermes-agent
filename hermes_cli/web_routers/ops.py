@@ -298,6 +298,11 @@ async def start_gateway(profile: Optional[str] = None):
     from hermes_cli.web_server_gateway import multiplexed_profile_refusal
     # The spawned `hermes -p X gateway start` would refuse with exit 78 into an action log nobody reads;
     # surface the same refusal here so the UI can point at the multiplexer instead of showing "started".
+    from hermes_cli import embedded_gateway
+    if embedded_gateway.enabled():
+        # In this process, not as a service (embedded_gateway.py).
+        embedded_gateway.start()
+        return {"ok": True, "pid": os.getpid(), "name": "gateway-start"}
     refusal = await asyncio.to_thread(multiplexed_profile_refusal, profile, "start")
     if refusal:
         raise HTTPException(status_code=409, detail=refusal)
@@ -311,6 +316,10 @@ async def stop_gateway(profile: Optional[str] = None, interrupt: bool = False):
     from hermes_cli.web_server_gateway import live_session_refusal, multiplexed_profile_refusal
     # A served profile has no gateway of its own to stop: the child prints "No gateway running for this
     # profile" (exit 0) while the multiplexer keeps serving it and the UI flips to "stopped".
+    from hermes_cli import embedded_gateway
+    if embedded_gateway.enabled():
+        await asyncio.to_thread(embedded_gateway.stop)
+        return {"ok": True, "pid": os.getpid(), "name": "gateway-stop"}
     refusal = await asyncio.to_thread(multiplexed_profile_refusal, profile, "stop")
     if refusal:
         raise HTTPException(status_code=409, detail=refusal)

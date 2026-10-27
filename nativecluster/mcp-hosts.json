@@ -1,0 +1,765 @@
+{
+ "probed": "2026-10-24",
+ "servers": [
+  {
+   "name": "airtable",
+   "url": "https://mcp.airtable.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "airtable.com",
+    "mcp.airtable.com"
+   ],
+   "browser": [
+    "airtable.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "algolia",
+   "url": "https://mcp.algolia.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "dashboard.algolia.com",
+    "mcp.algolia.com"
+   ],
+   "browser": [
+    "dashboard.algolia.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "alltrails",
+   "url": "https://www.alltrails.com/mcp",
+   "auth": "none",
+   "hermes": [
+    "www.alltrails.com"
+   ],
+   "browser": []
+  },
+  {
+   "name": "amplitude",
+   "url": "https://mcp.amplitude.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.amplitude.com"
+   ],
+   "browser": [
+    "mcp.amplitude.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "asana",
+   "url": "https://mcp.asana.com/v2/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "app.asana.com",
+    "mcp.asana.com"
+   ],
+   "browser": [
+    "app.asana.com"
+   ],
+   "registers_itself": false
+  },
+  {
+   "name": "atlassian",
+   "url": "https://mcp.atlassian.com/v1/mcp/authv2",
+   "auth": "oauth",
+   "hermes": [
+    "auth.atlassian.com",
+    "mcp.atlassian.com"
+   ],
+   "browser": [
+    "auth.atlassian.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "attio",
+   "url": "https://mcp.attio.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "app.attio.com",
+    "mcp.attio.com"
+   ],
+   "browser": [
+    "app.attio.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "aws-knowledge",
+   "url": "https://knowledge-mcp.global.api.aws",
+   "auth": "none",
+   "hermes": [
+    "knowledge-mcp.global.api.aws"
+   ],
+   "browser": []
+  },
+  {
+   "name": "betterstack",
+   "url": "https://mcp.betterstack.com",
+   "auth": "oauth",
+   "hermes": [
+    "betterstack.com",
+    "mcp.betterstack.com"
+   ],
+   "browser": [
+    "betterstack.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "buildkite",
+   "url": "https://mcp.buildkite.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.buildkite.com"
+   ],
+   "browser": [
+    "mcp.buildkite.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "calendly",
+   "url": "https://mcp.calendly.com",
+   "auth": "oauth",
+   "hermes": [
+    "calendly.com",
+    "mcp.calendly.com"
+   ],
+   "browser": [
+    "calendly.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "canva",
+   "url": "https://mcp.canva.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.canva.com"
+   ],
+   "browser": [
+    "mcp.canva.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "circleci",
+   "url": "https://mcp.circleci.com/v1/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "app.circleci.com",
+    "mcp.circleci.com"
+   ],
+   "browser": [
+    "app.circleci.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "clickup",
+   "url": "https://mcp.clickup.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.clickup.com"
+   ],
+   "browser": [
+    "mcp.clickup.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "close",
+   "url": "https://mcp.close.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "api.close.com",
+    "mcp.close.com"
+   ],
+   "browser": [
+    "app.close.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "cloudflare",
+   "url": "https://mcp.cloudflare.com/mcp?codemode=false",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.cloudflare.com"
+   ],
+   "browser": [
+    "mcp.cloudflare.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "cloudinary",
+   "url": "https://asset-management.mcp.cloudinary.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "asset-management.mcp.cloudinary.com"
+   ],
+   "browser": [
+    "asset-management.mcp.cloudinary.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "comfy-cloud",
+   "url": "https://cloud.comfy.org/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "cloud.comfy.org"
+   ],
+   "browser": [
+    "cloud.comfy.org"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "context7",
+   "url": "https://mcp.context7.com/mcp",
+   "auth": "none",
+   "hermes": [
+    "mcp.context7.com"
+   ],
+   "browser": []
+  },
+  {
+   "name": "craft",
+   "url": "https://mcp.craft.do/my/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.craft.do"
+   ],
+   "browser": [
+    "mcp.craft.do"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "datadog",
+   "url": "https://mcp.datadoghq.com/api/unstable/mcp-server/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "app.datadoghq.com",
+    "mcp.datadoghq.com"
+   ],
+   "browser": [
+    "app.datadoghq.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "deepwiki",
+   "url": "https://mcp.deepwiki.com/mcp",
+   "auth": "none",
+   "hermes": [
+    "mcp.deepwiki.com"
+   ],
+   "browser": []
+  },
+  {
+   "name": "dropbox",
+   "url": "https://mcp.dropbox.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "api.dropboxapi.com",
+    "mcp.dropbox.com",
+    "www.dropbox.com"
+   ],
+   "browser": [
+    "www.dropbox.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "figma",
+   "url": "https://mcp.figma.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "api.figma.com",
+    "mcp.figma.com"
+   ],
+   "browser": [
+    "www.figma.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "fireflies",
+   "url": "https://api.fireflies.ai/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "api.fireflies.ai"
+   ],
+   "browser": [
+    "api.fireflies.ai"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "gamma",
+   "url": "https://mcp.gamma.app/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "auth.gamma.app",
+    "mcp.gamma.app"
+   ],
+   "browser": [
+    "auth.gamma.app"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "gitlab",
+   "url": "https://gitlab.com/api/v4/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "gitlab.com"
+   ],
+   "browser": [
+    "gitlab.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "globalping",
+   "url": "https://mcp.globalping.dev/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.globalping.dev"
+   ],
+   "browser": [
+    "mcp.globalping.dev"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "grafana",
+   "url": "https://mcp.grafana.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.grafana.com"
+   ],
+   "browser": [
+    "mcp.grafana.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "hugging_face",
+   "url": "https://huggingface.co/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "huggingface.co"
+   ],
+   "browser": [
+    "huggingface.co"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "indeed",
+   "url": "https://mcp.indeed.com/claude/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "apis.indeed.com",
+    "mcp.indeed.com",
+    "secure.indeed.com"
+   ],
+   "browser": [
+    "secure.indeed.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "intercom",
+   "url": "https://mcp.intercom.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.intercom.com"
+   ],
+   "browser": [
+    "mcp.intercom.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "kiwi",
+   "url": "https://mcp.kiwi.com",
+   "auth": "none",
+   "hermes": [
+    "mcp.kiwi.com"
+   ],
+   "browser": []
+  },
+  {
+   "name": "klaviyo",
+   "url": "https://mcp.klaviyo.com/mcp?core-tools-only=true&disable-tools-with-user-generated-content=true",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.klaviyo.com"
+   ],
+   "browser": [
+    "mcp.klaviyo.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "linear",
+   "url": "https://mcp.linear.app/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.linear.app"
+   ],
+   "browser": [
+    "mcp.linear.app"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "microsoft-learn",
+   "url": "https://learn.microsoft.com/api/mcp",
+   "auth": "none",
+   "hermes": [
+    "learn.microsoft.com"
+   ],
+   "browser": []
+  },
+  {
+   "name": "miro",
+   "url": "https://mcp.miro.com/",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.miro.com"
+   ],
+   "browser": [
+    "mcp.miro.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "mixpanel",
+   "url": "https://mcp.mixpanel.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "auth.mixpanel.com",
+    "mcp.mixpanel.com",
+    "mixpanel.com"
+   ],
+   "browser": [
+    "mixpanel.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "monday",
+   "url": "https://mcp.monday.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "auth.monday.com",
+    "mcp.monday.com"
+   ],
+   "browser": [
+    "auth.monday.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "motherduck",
+   "url": "https://api.motherduck.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "api.motherduck.com",
+    "mcp-auth.motherduck.com"
+   ],
+   "browser": [
+    "mcp-auth.motherduck.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "neon",
+   "url": "https://mcp.neon.tech/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.neon.tech"
+   ],
+   "browser": [
+    "mcp.neon.tech"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "netlify",
+   "url": "https://netlify-mcp.netlify.app/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "netlify-mcp.netlify.app"
+   ],
+   "browser": [
+    "netlify-mcp.netlify.app"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "notion",
+   "url": "https://mcp.notion.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.notion.com"
+   ],
+   "browser": [
+    "mcp.notion.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "paypal",
+   "url": "https://mcp.paypal.com/sse",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.paypal.com"
+   ],
+   "browser": [
+    "mcp.paypal.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "plaid",
+   "url": "https://api.dashboard.plaid.com/mcp/",
+   "auth": "oauth",
+   "hermes": [
+    "api.dashboard.plaid.com"
+   ],
+   "browser": [
+    "dashboard.plaid.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "postman",
+   "url": "https://mcp.postman.com/minimal",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.postman.com"
+   ],
+   "browser": [
+    "mcp.postman.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "prisma-postgres",
+   "url": "https://mcp.prisma.io/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "auth.prisma.io",
+    "mcp.prisma.io"
+   ],
+   "browser": [
+    "auth.prisma.io"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "railway",
+   "url": "https://mcp.railway.com",
+   "auth": "oauth",
+   "hermes": [
+    "backboard.railway.com",
+    "mcp.railway.com"
+   ],
+   "browser": [
+    "backboard.railway.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "robinhood",
+   "url": "https://agent.robinhood.com/mcp/trading",
+   "auth": "oauth",
+   "hermes": [
+    "agent.robinhood.com",
+    "api.robinhood.com"
+   ],
+   "browser": [
+    "robinhood.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "semgrep",
+   "url": "https://mcp.semgrep.ai/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "login.semgrep.dev",
+    "mcp.semgrep.ai"
+   ],
+   "browser": [
+    "login.semgrep.dev"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "sentry",
+   "url": "https://mcp.sentry.dev/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.sentry.dev"
+   ],
+   "browser": [
+    "mcp.sentry.dev"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "square",
+   "url": "https://mcp.squareup.com/sse",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.squareup.com"
+   ],
+   "browser": [
+    "mcp.squareup.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "strava",
+   "url": "https://mcp.strava.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.strava.com",
+    "www.strava.com"
+   ],
+   "browser": [
+    "www.strava.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "stripe",
+   "url": "https://mcp.stripe.com",
+   "auth": "oauth",
+   "hermes": [
+    "access.stripe.com",
+    "mcp.stripe.com"
+   ],
+   "browser": [
+    "access.stripe.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "supabase",
+   "url": "https://mcp.supabase.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "api.supabase.com",
+    "mcp.supabase.com"
+   ],
+   "browser": [
+    "api.supabase.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "todoist",
+   "url": "https://ai.todoist.net/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "ai.todoist.net",
+    "todoist.com"
+   ],
+   "browser": [
+    "todoist.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "trivago",
+   "url": "https://mcp.trivago.com/mcp",
+   "auth": "none",
+   "hermes": [
+    "mcp.trivago.com"
+   ],
+   "browser": []
+  },
+  {
+   "name": "twelve-data",
+   "url": "https://mcp.twelvedata.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "auth.twelvedata.com",
+    "mcp.twelvedata.com"
+   ],
+   "browser": [
+    "auth.twelvedata.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "twilio-docs",
+   "url": "https://mcp.twilio.com/docs",
+   "auth": "none",
+   "hermes": [
+    "mcp.twilio.com"
+   ],
+   "browser": []
+  },
+  {
+   "name": "vercel",
+   "url": "https://mcp.vercel.com",
+   "auth": "oauth",
+   "hermes": [
+    "api.vercel.com",
+    "mcp.vercel.com",
+    "vercel.com"
+   ],
+   "browser": [
+    "vercel.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "webflow",
+   "url": "https://mcp.webflow.com/mcp",
+   "auth": "oauth",
+   "hermes": [
+    "mcp.webflow.com"
+   ],
+   "browser": [
+    "mcp.webflow.com"
+   ],
+   "registers_itself": true
+  },
+  {
+   "name": "wolfram",
+   "url": "https://agenttools.wolfram.com/mcp",
+   "auth": "none",
+   "hermes": [
+    "agenttools.wolfram.com"
+   ],
+   "browser": []
+  },
+  {
+   "name": "wordpress-com",
+   "url": "https://public-api.wordpress.com/wpcom/v2/mcp/v1",
+   "auth": "oauth",
+   "hermes": [
+    "public-api.wordpress.com"
+   ],
+   "browser": [
+    "public-api.wordpress.com"
+   ],
+   "registers_itself": true
+  }
+ ]
+}

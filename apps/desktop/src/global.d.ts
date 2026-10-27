@@ -387,6 +387,9 @@ declare global {
       assumeFreshInstall?: boolean
       /** Sanitized local `display.skin`, available before any gateway connects. */
       localSkin?: { profile: string; skin: HermesSkin } | null
+      /** NativeCluster: Hermes runs on a group's own Macs, its models the
+       *  group's (lib/native-cluster.ts). */
+      nativeCluster?: boolean
       setTranslucency?: (payload: TranslucencyState) => void
       setKeepAwake?: (mode: KeepAwakeMode) => void
       onKeepAwakeOffer?: (callback: () => void) => () => void

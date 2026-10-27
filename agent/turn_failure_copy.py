@@ -445,6 +445,11 @@ def nonretryable_copy(
     classified: Any, *, provider: Any, model: Any, summary: str, prefix_suggestion: Optional[str] = None,
 ) -> str:
     """Chat copy for a terminal non-retryable rejection (auth, model missing, TLS, generic 4xx)."""
+    # NativeCluster: a refusal from its line says what to do in its own words
+    # ("connect to the office network"; plugins/nativecluster_line), shown alone.
+    words = (getattr(classified, "error_context", None) or {}).get("nativecluster_words")
+    if isinstance(words, str) and words.strip():
+        return words.strip()
     label = provider_label_for(provider)
     if getattr(classified, "is_auth", False):
         from agent.error_surface import auth_kind

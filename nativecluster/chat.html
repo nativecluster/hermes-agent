@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hermes</title>
+<style>
+:root {
+  --bg: #ffffff; --panel: #f6f6f4; --line: #e3e2de; --text: #1d1d1b; --muted: #6b6a66;
+  --accent: #5b4bd6; --user: #eceaf9; --tool: #f1f0ec; --danger: #b3261e; --ok: #1e7b3a;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #161615; --panel: #1f1f1d; --line: #33322f; --text: #ecebe7; --muted: #a09e98;
+    --accent: #9d93ff; --user: #2a2741; --tool: #262523; --danger: #ff8a80; --ok: #7bd88f; }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 15px/1.5 -apple-system, system-ui, sans-serif; display: flex; }
+aside { width: 260px; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+aside header { padding: 16px; border-bottom: 1px solid var(--line); }
+aside h1 { font-size: 17px; margin: 0; }
+aside .by { color: var(--muted); font-size: 12px; }
+#new { margin: 12px 16px; padding: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 8px; cursor: pointer; }
+#sessions { list-style: none; margin: 0; padding: 0 8px 16px; overflow-y: auto; flex: 1; }
+#sessions li { padding: 8px 10px; border-radius: 8px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+#sessions li:hover { background: var(--line); }
+#sessions li.on { background: var(--user); }
+main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#bar { padding: 10px 20px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px; display: flex; gap: 8px; align-items: center; }
+#dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+#dot.ready { background: var(--ok); } #dot.busy { background: var(--accent); }
+#log { flex: 1; overflow-y: auto; padding: 20px; }
+.row { max-width: 760px; margin: 0 auto 14px; }
+.user .bubble { background: var(--user); border-radius: 12px; padding: 10px 14px; white-space: pre-wrap; margin-left: auto; width: fit-content; max-width: 85%; }
+.assistant .bubble { padding: 2px 0; }
+.assistant .bubble p { margin: 0 0 10px; }
+pre { background: var(--tool); padding: 10px; border-radius: 8px; overflow-x: auto; font-size: 13px; }
+code { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+details.thinking { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+details.thinking div { white-space: pre-wrap; }
+.tool { font-size: 13px; color: var(--muted); background: var(--tool); border-radius: 8px; padding: 6px 10px; margin: 4px 0; }
+.status, .error { font-size: 13px; text-align: center; color: var(--muted); }
+.error { color: var(--danger); }
+.card { border: 1px solid var(--accent); border-radius: 10px; padding: 12px; }
+.card pre { margin: 8px 0; }
+.card button { margin: 4px 6px 0 0; }
+footer { border-top: 1px solid var(--line); padding: 12px 20px; }
+#form { max-width: 760px; margin: 0 auto; display: flex; gap: 8px; }
+textarea { flex: 1; resize: none; height: 56px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; }
+button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: .5; cursor: default; }
+@media (max-width: 700px) { aside { display: none; } }
+</style>
+</head>
+<body>
+<aside>
+  <header><h1>Hermes</h1><div class="by">by Nous Research · on your group's own Macs</div></header>
+  <button id="new">New conversation</button>
+  <ul id="sessions"></ul>
+</aside>
+<main>
+  <div id="bar"><span id="dot"></span><span id="state">Connecting…</span></div>
+  <div id="log"></div>
+  <footer>
+    <form id="form">
+      <textarea id="text" placeholder="Ask Hermes anything. Enter sends, Shift+Enter starts a new line." disabled></textarea>
+      <button id="send" class="primary" disabled>Send</button>
+    </form>
+  </footer>
+</main>
+<script>
+"use strict";
+const BASE = __BASE__;
+const $ = (id) => document.getElementById(id);
+const log = $("log"), text = $("text"), send = $("send");
+let ws = null, nextId = 1, live = "", stored = "", busy = false, current = null, retry = 0;
+const pending = new Map();
+
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c])); }
+// Enough of Markdown for a chat: fenced code, inline code, bold, paragraphs.
+function md(s) {
+  const parts = String(s).split(/```[^\n]*\n?/);
+  return parts.map((p, i) => i % 2 ? "<pre><code>" + esc(p) + "</code></pre>" :
+    esc(p).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+      .split(/\n{2,}/).map((x) => x.trim() ? "<p>" + x.replace(/\n/g, "<br>") + "</p>" : "").join("")).join("");
+}
+function scroll() { log.scrollTop = log.scrollHeight; }
+function add(cls, html) {
+  const row = document.createElement("div");
+  row.className = "row " + cls;
+  row.innerHTML = html;
+  log.appendChild(row);
+  scroll();
+  return row;
+}
+function say(kind, words) { add(kind, esc(words)); }
+function setState(words, dot) { $("state").textContent = words; $("dot").className = dot || ""; }
+function setBusy(b) {
+  busy = b;
+  send.textContent = b ? "Stop" : "Send";
+  setState(b ? "Hermes is working…" : "Ready", b ? "busy" : "ready");
+}
+
+function call(method, params) {
+  return new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, {resolve, reject});
+    ws.send(JSON.stringify({jsonrpc: "2.0", id, method, params: params || {}}));
+  });
+}
+function answer(id, result) { ws.send(JSON.stringify({jsonrpc: "2.0", id, result})); }
+
+function connect() {
+  const scheme = location.protocol === "https:" ? "wss://" : "ws://";
+  ws = new WebSocket(scheme + location.host + BASE + "/api/ws");
+  ws.onmessage = (e) => String(e.data).split("\n").forEach((line) => {
+    if (!line.trim()) return;
+    let m;
+    try { m = JSON.parse(line); } catch (_) { return; }
+    if (m.method === "event") return onEvent(m.params || {});
+    if (m.method && m.id !== undefined) return onRequest(m);
+    const p = pending.get(m.id);
+    if (p) { pending.delete(m.id); m.error ? p.reject(m.error) : p.resolve(m.result); }
+  });
+  ws.onclose = () => {
+    text.disabled = send.disabled = true;
+    setState("Reconnecting…");
+    pending.forEach((p) => p.reject({message: "the connection closed"}));
+    pending.clear();
+    setTimeout(connect, Math.min(1000 * 2 ** retry++, 15000));
+  };
+}
+
+async function onReady() {
+  retry = 0;
+  await call("client.capabilities", {server_requests: true});
+  await listSessions();
+  if (stored) await open(stored); else await fresh();
+  text.disabled = send.disabled = false;
+  setBusy(false);
+  text.focus();
+}
+
+async function listSessions() {
+  const r = await call("session.list", {limit: 50});
+  const ul = $("sessions");
+  ul.replaceChildren(...(r.sessions || []).map((s) => {
+    const li = document.createElement("li");
+    li.textContent = s.title || s.preview || "New conversation";
+    li.className = (s.id === stored) ? "on" : "";
+    li.onclick = () => open(s.id);
+    return li;
+  }));
+}
+
+async function fresh() {
+  const r = await call("session.create", {source: "nativecluster"});
+  live = r.session_id; stored = r.stored_session_id || "";
+  log.replaceChildren();
+  add("status", "A new conversation. What should Hermes do?");
+}
+
+async function open(id) {
+  const r = await call("session.resume", {session_id: id});
+  live = r.session_id; stored = r.stored_session_id || id;
+  log.replaceChildren();
+  for (const m of r.messages || []) {
+    const words = m.text != null ? m.text : (typeof m.content === "string" ? m.content : "");
+    if (m.role === "user") add("user", '<div class="bubble">' + esc(words) + "</div>");
+    else if (m.role === "assistant" && words) add("assistant", '<div class="bubble">' + md(words) + "</div>");
+    else if (m.role === "tool") add("assistant", '<div class="tool">🔧 ' + esc(m.name || "tool") + "</div>");
+  }
+  setBusy(!!r.running);
+  listSessions();
+}
+
+function bubble() {
+  if (!current) {
+    const row = add("assistant", '<details class="thinking" hidden><summary>Thinking</summary><div></div></details><div class="bubble"></div>');
+    current = {row, words: "", thinking: ""};
+  }
+  return current;
+}
+
+function onEvent(p) {
+  const t = p.type, pl = p.payload || {};
+  if (t === "gateway.ready") return onReady().catch((e) => say("error", "Hermes did not start a conversation: " + (e.message || e)));
+  if (p.session_id && live && p.session_id !== live) return;
+  switch (t) {
+    case "message.start": current = null; bubble(); setBusy(true); break;
+    case "message.delta": { const c = bubble(); c.words += pl.text || ""; c.row.querySelector(".bubble").innerHTML = md(c.words); scroll(); break; }
+    case "reasoning.delta": case "reasoning.available": {
+      const c = bubble(), d = c.row.querySelector("details");
+      c.thinking += pl.text || ""; d.hidden = false; d.querySelector("div").textContent = c.thinking; break;
+    }
+    case "tool.start": add("assistant", '<div class="tool" id="t-' + esc(pl.tool_id) + '">🔧 ' + esc(pl.name) + (pl.context ? " · " + esc(pl.context) : "") + "…</div>"); current = null; break;
+    case "tool.complete": {
+      const el = document.getElementById("t-" + pl.tool_id);
+      const done = "🔧 " + esc(pl.name) + (pl.summary ? " · " + esc(pl.summary) : "") + (pl.duration_s != null ? " (" + pl.duration_s.toFixed(1) + " s)" : "");
+      if (el) el.innerHTML = done; else add("assistant", '<div class="tool">' + done + "</div>");
+      break;
+    }
+    case "message.complete": {
+      const c = bubble();
+      if (typeof pl.text === "string" && pl.text) { c.words = pl.text; c.row.querySelector(".bubble").innerHTML = md(c.words); }
+      if (!c.words && !c.thinking) c.row.remove();
+      current = null; setBusy(false); listSessions(); break;
+    }
+    case "status.update": if (pl.text && pl.kind !== "heartbeat") setState(pl.text, busy ? "busy" : "ready"); break;
+    case "error": say("error", pl.message || "Something went wrong."); setBusy(false); break;
+    case "request.cancel": { const el = document.getElementById("q-" + pl.id); if (el) el.remove(); break; }
+  }
+}
+
+function onRequest(m) {
+  const pr = m.params || {};
+  if (m.method === "approval") {
+    const choices = (pr.choices && pr.choices.length ? pr.choices : ["once", "deny"]);
+    const label = {once: "Allow once", session: "Allow for this conversation", always: "Always allow", deny: "Don't allow"};
+    const row = add("assistant", '<div class="card" id="q-' + esc(m.id) + '"><b>Hermes wants to run a command</b>' +
+      (pr.description ? "<div>" + esc(pr.description) + "</div>" : "") + (pr.command ? "<pre><code>" + esc(pr.command) + "</code></pre>" : "") +
+      choices.map((c) => '<button data-c="' + esc(c) + '"' + (c === "deny" ? "" : ' class="primary"') + ">" + esc(label[c] || c) + "</button>").join("") + "</div>");
+    row.querySelectorAll("button").forEach((b) => b.onclick = () => { answer(m.id, {choice: b.dataset.c}); row.remove(); });
+  } else if (m.method === "clarify" && pr.question) {
+    const row = add("assistant", '<div class="card" id="q-' + esc(m.id) + '"><b>' + esc(pr.question) + "</b><div></div></div>");
+    const box = row.querySelector(".card div");
+    const done = (a) => { answer(m.id, {answer: a}); row.remove(); add("user", '<div class="bubble">' + esc(a || "(skipped)") + "</div>"); };
+    (pr.choices || []).forEach((c) => { const b = document.createElement("button"); b.textContent = c; b.onclick = () => done(c); box.appendChild(b); });
+    const input = document.createElement("textarea");
+    input.placeholder = "Or type an answer, then Enter";
+    input.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); done(input.value.trim()); } };
+    box.appendChild(input);
+  } else {
+    // A password, a secret or anything else this page does not ask for: declined.
+    ws.send(JSON.stringify({jsonrpc: "2.0", id: m.id, error: {code: -32601, message: "this page does not answer " + m.method}}));
+  }
+}
+
+async function submit() {
+  if (busy) { call("session.interrupt", {session_id: live}).catch(() => {}); return; }
+  const words = text.value.trim();
+  if (!words || !live) return;
+  text.value = "";
+  add("user", '<div class="bubble">' + esc(words) + "</div>");
+  current = null;
+  setBusy(true);
+  try {
+    // A turn of the person's own: Hermes's model calls for this message
+    // wait in NativeCluster's line as theirs.
+    await fetch(BASE + "/nc/turn", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({conversation: stored || live})});
+    await call("prompt.submit", {session_id: live, text: words});
+  }
+  catch (e) { say("error", "Not sent: " + (e.message || e)); setBusy(false); }
+}
+$("form").onsubmit = (e) => { e.preventDefault(); submit(); };
+text.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } };
+$("new").onclick = async () => { stored = ""; await fresh(); listSessions(); text.focus(); };
+setInterval(() => { if (ws && ws.readyState === 1) call("gateway.ping").catch(() => {}); }, 20000);
+connect();
+</script>
+</body>
+</html>

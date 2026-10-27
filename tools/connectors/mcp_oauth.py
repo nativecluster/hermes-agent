@@ -205,10 +205,20 @@ def run_worker(
             on_done()
 
 
+# The web server's own callback route (hermes_cli/web_routers/mcp.py), as the
+# desktop interface names it when it is served from a web origin of its own
+# (NativeCluster's) rather than inside Electron.
+INTERFACE_CALLBACK_PATH = "/api/mcp/oauth/callback/_session"
+
+
 def _validate_client_redirect_uri(uri: str) -> str:
-    """Accept only plain-http loopback URLs (RFC 8252)."""
+    """Accept only plain-http loopback URLs (RFC 8252), or an https origin's
+    own callback route (the interface served from a web origin)."""
     parsed = urlparse(str(uri or "").strip())
     host = (parsed.hostname or "").lower()
+    if (parsed.scheme == "https" and host and parsed.path == INTERFACE_CALLBACK_PATH and not parsed.query
+            and not parsed.fragment and parsed.username is None and parsed.password is None):
+        return f"https://{'[' + host + ']' if ':' in host else host}{':' + str(parsed.port) if parsed.port else ''}{parsed.path}"
     if (parsed.scheme != "http" or host not in ("127.0.0.1", "localhost", "::1") or not parsed.port
             or parsed.username is not None or parsed.password is not None):
         raise ValueError(

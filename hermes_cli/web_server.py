@@ -685,6 +685,10 @@ def _spawn_gateway_restart(profile: Optional[str] = None, *, interrupt: bool = F
     the child refused to start a replacement (#125394). Returns ``(proc, reused)``.
     """
     global _LAST_GATEWAY_RESTART
+    from hermes_cli import embedded_gateway
+    if embedded_gateway.enabled():
+        # The gateway runs in this process (embedded_gateway.py).
+        return embedded_gateway.restart(), False
 
     # ``interrupt``: ``POST /api/gateway/restart`` is the user-commanded force path that supersedes a
     # drain (D6 of the safe-shutdown plan, 19b26244046); a config-save auto-restart is not, and its

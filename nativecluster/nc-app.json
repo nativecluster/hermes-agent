@@ -1,0 +1,669 @@
+{
+  "format": "nc-app.v1",
+  "id": "hermes",
+  "name": "Hermes by Nous Research",
+  "version": "0.22.5",
+  "min_host": "0.3.7",
+  "per_person": true,
+  "program": "hermes",
+  "icon": "icon.png",
+  "tasks": [
+    {
+      "id": "agent",
+      "name": "talking with you and using its tools",
+      "ability": "tools"
+    },
+    {
+      "id": "assist",
+      "name": "naming and condensing your conversations"
+    }
+  ],
+  "permissions": [
+    {
+      "id": "models.use",
+      "tasks": [
+        "agent",
+        "assist"
+      ]
+    },
+    {
+      "id": "storage.cluster",
+      "kinds": [
+        "conversations"
+      ]
+    },
+    {
+      "id": "compute.background",
+      "triggers": [
+        "job",
+        "messaging"
+      ]
+    },
+    {
+      "id": "net.telegram",
+      "hosts": [
+        "api.telegram.org",
+        "setup.hermes-agent.nousresearch.com"
+      ],
+      "what": "your messages to and from the Telegram bot you connect, and the files in them; and, when you set the bot up by its QR code, the bot's name, to Nous's setup service, which makes the bot and hands its key to Hermes once",
+      "off_switch": "LB_HERMES_TELEGRAM"
+    },
+    {
+      "id": "net.discord",
+      "hosts": [
+        "discord.com",
+        "*.discord.gg",
+        "cdn.discordapp.com",
+        "media.discordapp.net"
+      ],
+      "what": "your messages to and from the Discord bot you connect, and the files in them",
+      "off_switch": "LB_HERMES_DISCORD"
+    },
+    {
+      "id": "net.slack",
+      "hosts": [
+        "slack.com",
+        "*.slack.com",
+        "*.slack-files.com"
+      ],
+      "what": "your messages to and from the Slack app you connect, and the files in them",
+      "off_switch": "LB_HERMES_SLACK"
+    },
+    {
+      "id": "net.nous",
+      "hosts": [
+        "portal.nousresearch.com",
+        "connector-gateway.nousresearch.com"
+      ],
+      "what": "your Nous account's sign-in, and what you ask of the accounts you connect through Nous's connectors (Gmail, Google Calendar and others) and their answers, which pass through Nous's connector service",
+      "off_switch": "LB_HERMES_NOUS"
+    },
+    {
+      "id": "net.search",
+      "hosts": [
+        "mcp.exa.ai",
+        "search.parallel.ai",
+        "api.keenable.ai",
+        "api.firecrawl.dev",
+        "api.tavily.com",
+        "api.search.brave.com"
+      ],
+      "what": "the words Hermes searches the web for, and the addresses of pages it reads for you, to the search service set in its settings",
+      "off_switch": "LB_HERMES_SEARCH"
+    },
+    {
+      "id": "net.skills",
+      "hosts": [
+        "hermes-agent.nousresearch.com",
+        "api.github.com",
+        "github.com",
+        "codeload.github.com",
+        "raw.githubusercontent.com",
+        "objects.githubusercontent.com",
+        "nousresearch.github.io",
+        "skills.sh",
+        "www.skills.sh",
+        "clawhub.ai",
+        "chat-agents.lobehub.com",
+        "browse.sh"
+      ],
+      "what": "the names of skills you look for or install from the Skills Hub",
+      "off_switch": "LB_HERMES_SKILLS"
+    },
+    {
+      "id": "net.airtable",
+      "hosts": [
+        "airtable.com",
+        "mcp.airtable.com"
+      ],
+      "what": "what you ask Hermes to do in your Airtable account once you connect it, and what Airtable sends back",
+      "off_switch": "LB_HERMES_AIRTABLE"
+    },
+    {
+      "id": "net.algolia",
+      "hosts": [
+        "dashboard.algolia.com",
+        "mcp.algolia.com"
+      ],
+      "what": "what you ask Hermes to do in your Algolia account once you connect it, and what Algolia sends back",
+      "off_switch": "LB_HERMES_ALGOLIA"
+    },
+    {
+      "id": "net.alltrails",
+      "hosts": [
+        "www.alltrails.com"
+      ],
+      "what": "the questions Hermes asks Alltrails's tools for you",
+      "off_switch": "LB_HERMES_ALLTRAILS"
+    },
+    {
+      "id": "net.amplitude",
+      "hosts": [
+        "mcp.amplitude.com"
+      ],
+      "what": "what you ask Hermes to do in your Amplitude account once you connect it, and what Amplitude sends back",
+      "off_switch": "LB_HERMES_AMPLITUDE"
+    },
+    {
+      "id": "net.asana",
+      "hosts": [
+        "app.asana.com",
+        "mcp.asana.com"
+      ],
+      "what": "what you ask Hermes to do in your Asana account once you connect it, and what Asana sends back",
+      "off_switch": "LB_HERMES_ASANA"
+    },
+    {
+      "id": "net.atlassian",
+      "hosts": [
+        "auth.atlassian.com",
+        "mcp.atlassian.com"
+      ],
+      "what": "what you ask Hermes to do in your Atlassian account once you connect it, and what Atlassian sends back",
+      "off_switch": "LB_HERMES_ATLASSIAN"
+    },
+    {
+      "id": "net.attio",
+      "hosts": [
+        "app.attio.com",
+        "mcp.attio.com"
+      ],
+      "what": "what you ask Hermes to do in your Attio account once you connect it, and what Attio sends back",
+      "off_switch": "LB_HERMES_ATTIO"
+    },
+    {
+      "id": "net.awsknowledge",
+      "hosts": [
+        "knowledge-mcp.global.api.aws"
+      ],
+      "what": "the questions Hermes asks AWS Knowledge's tools for you",
+      "off_switch": "LB_HERMES_AWSKNOWLEDGE"
+    },
+    {
+      "id": "net.betterstack",
+      "hosts": [
+        "betterstack.com",
+        "mcp.betterstack.com"
+      ],
+      "what": "what you ask Hermes to do in your Better Stack account once you connect it, and what Better Stack sends back",
+      "off_switch": "LB_HERMES_BETTERSTACK"
+    },
+    {
+      "id": "net.buildkite",
+      "hosts": [
+        "mcp.buildkite.com"
+      ],
+      "what": "what you ask Hermes to do in your Buildkite account once you connect it, and what Buildkite sends back",
+      "off_switch": "LB_HERMES_BUILDKITE"
+    },
+    {
+      "id": "net.calendly",
+      "hosts": [
+        "calendly.com",
+        "mcp.calendly.com"
+      ],
+      "what": "what you ask Hermes to do in your Calendly account once you connect it, and what Calendly sends back",
+      "off_switch": "LB_HERMES_CALENDLY"
+    },
+    {
+      "id": "net.canva",
+      "hosts": [
+        "mcp.canva.com"
+      ],
+      "what": "what you ask Hermes to do in your Canva account once you connect it, and what Canva sends back",
+      "off_switch": "LB_HERMES_CANVA"
+    },
+    {
+      "id": "net.circleci",
+      "hosts": [
+        "app.circleci.com",
+        "mcp.circleci.com"
+      ],
+      "what": "what you ask Hermes to do in your CircleCI account once you connect it, and what CircleCI sends back",
+      "off_switch": "LB_HERMES_CIRCLECI"
+    },
+    {
+      "id": "net.clickup",
+      "hosts": [
+        "mcp.clickup.com"
+      ],
+      "what": "what you ask Hermes to do in your ClickUp account once you connect it, and what ClickUp sends back",
+      "off_switch": "LB_HERMES_CLICKUP"
+    },
+    {
+      "id": "net.close",
+      "hosts": [
+        "api.close.com",
+        "mcp.close.com"
+      ],
+      "what": "what you ask Hermes to do in your Close account once you connect it, and what Close sends back",
+      "off_switch": "LB_HERMES_CLOSE"
+    },
+    {
+      "id": "net.cloudflare",
+      "hosts": [
+        "mcp.cloudflare.com"
+      ],
+      "what": "what you ask Hermes to do in your Cloudflare account once you connect it, and what Cloudflare sends back",
+      "off_switch": "LB_HERMES_CLOUDFLARE"
+    },
+    {
+      "id": "net.cloudinary",
+      "hosts": [
+        "asset-management.mcp.cloudinary.com"
+      ],
+      "what": "what you ask Hermes to do in your Cloudinary account once you connect it, and what Cloudinary sends back",
+      "off_switch": "LB_HERMES_CLOUDINARY"
+    },
+    {
+      "id": "net.comfycloud",
+      "hosts": [
+        "cloud.comfy.org"
+      ],
+      "what": "what you ask Hermes to do in your Comfy Cloud account once you connect it, and what Comfy Cloud sends back",
+      "off_switch": "LB_HERMES_COMFYCLOUD"
+    },
+    {
+      "id": "net.context7",
+      "hosts": [
+        "mcp.context7.com"
+      ],
+      "what": "the questions Hermes asks Context7's tools for you",
+      "off_switch": "LB_HERMES_CONTEXT_SEVEN"
+    },
+    {
+      "id": "net.craft",
+      "hosts": [
+        "mcp.craft.do"
+      ],
+      "what": "what you ask Hermes to do in your Craft account once you connect it, and what Craft sends back",
+      "off_switch": "LB_HERMES_CRAFT"
+    },
+    {
+      "id": "net.datadog",
+      "hosts": [
+        "app.datadoghq.com",
+        "mcp.datadoghq.com"
+      ],
+      "what": "what you ask Hermes to do in your Datadog account once you connect it, and what Datadog sends back",
+      "off_switch": "LB_HERMES_DATADOG"
+    },
+    {
+      "id": "net.deepwiki",
+      "hosts": [
+        "mcp.deepwiki.com"
+      ],
+      "what": "the questions Hermes asks DeepWiki's tools for you",
+      "off_switch": "LB_HERMES_DEEPWIKI"
+    },
+    {
+      "id": "net.dropbox",
+      "hosts": [
+        "api.dropboxapi.com",
+        "mcp.dropbox.com",
+        "www.dropbox.com"
+      ],
+      "what": "what you ask Hermes to do in your Dropbox account once you connect it, and what Dropbox sends back",
+      "off_switch": "LB_HERMES_DROPBOX"
+    },
+    {
+      "id": "net.figma",
+      "hosts": [
+        "api.figma.com",
+        "mcp.figma.com"
+      ],
+      "what": "what you ask Hermes to do in your Figma account once you connect it, and what Figma sends back",
+      "off_switch": "LB_HERMES_FIGMA"
+    },
+    {
+      "id": "net.fireflies",
+      "hosts": [
+        "api.fireflies.ai"
+      ],
+      "what": "what you ask Hermes to do in your Fireflies account once you connect it, and what Fireflies sends back",
+      "off_switch": "LB_HERMES_FIREFLIES"
+    },
+    {
+      "id": "net.gamma",
+      "hosts": [
+        "auth.gamma.app",
+        "mcp.gamma.app"
+      ],
+      "what": "what you ask Hermes to do in your Gamma account once you connect it, and what Gamma sends back",
+      "off_switch": "LB_HERMES_GAMMA"
+    },
+    {
+      "id": "net.gitlab",
+      "hosts": [
+        "gitlab.com"
+      ],
+      "what": "what you ask Hermes to do in your GitLab account once you connect it, and what GitLab sends back",
+      "off_switch": "LB_HERMES_GITLAB"
+    },
+    {
+      "id": "net.globalping",
+      "hosts": [
+        "mcp.globalping.dev"
+      ],
+      "what": "what you ask Hermes to do in your Globalping account once you connect it, and what Globalping sends back",
+      "off_switch": "LB_HERMES_GLOBALPING"
+    },
+    {
+      "id": "net.grafana",
+      "hosts": [
+        "mcp.grafana.com"
+      ],
+      "what": "what you ask Hermes to do in your Grafana account once you connect it, and what Grafana sends back",
+      "off_switch": "LB_HERMES_GRAFANA"
+    },
+    {
+      "id": "net.huggingface",
+      "hosts": [
+        "huggingface.co"
+      ],
+      "what": "what you ask Hermes to do in your Hugging Face account once you connect it, and what Hugging Face sends back",
+      "off_switch": "LB_HERMES_HUGGINGFACE"
+    },
+    {
+      "id": "net.indeed",
+      "hosts": [
+        "apis.indeed.com",
+        "mcp.indeed.com",
+        "secure.indeed.com"
+      ],
+      "what": "what you ask Hermes to do in your Indeed account once you connect it, and what Indeed sends back",
+      "off_switch": "LB_HERMES_INDEED"
+    },
+    {
+      "id": "net.intercom",
+      "hosts": [
+        "mcp.intercom.com"
+      ],
+      "what": "what you ask Hermes to do in your Intercom account once you connect it, and what Intercom sends back",
+      "off_switch": "LB_HERMES_INTERCOM"
+    },
+    {
+      "id": "net.kiwi",
+      "hosts": [
+        "mcp.kiwi.com"
+      ],
+      "what": "the questions Hermes asks Kiwi's tools for you",
+      "off_switch": "LB_HERMES_KIWI"
+    },
+    {
+      "id": "net.klaviyo",
+      "hosts": [
+        "mcp.klaviyo.com"
+      ],
+      "what": "what you ask Hermes to do in your Klaviyo account once you connect it, and what Klaviyo sends back",
+      "off_switch": "LB_HERMES_KLAVIYO"
+    },
+    {
+      "id": "net.linear",
+      "hosts": [
+        "mcp.linear.app"
+      ],
+      "what": "what you ask Hermes to do in your Linear account once you connect it, and what Linear sends back",
+      "off_switch": "LB_HERMES_LINEAR"
+    },
+    {
+      "id": "net.microsoftlearn",
+      "hosts": [
+        "learn.microsoft.com"
+      ],
+      "what": "the questions Hermes asks Microsoft Learn's tools for you",
+      "off_switch": "LB_HERMES_MICROSOFTLEARN"
+    },
+    {
+      "id": "net.miro",
+      "hosts": [
+        "mcp.miro.com"
+      ],
+      "what": "what you ask Hermes to do in your Miro account once you connect it, and what Miro sends back",
+      "off_switch": "LB_HERMES_MIRO"
+    },
+    {
+      "id": "net.mixpanel",
+      "hosts": [
+        "auth.mixpanel.com",
+        "mcp.mixpanel.com",
+        "mixpanel.com"
+      ],
+      "what": "what you ask Hermes to do in your Mixpanel account once you connect it, and what Mixpanel sends back",
+      "off_switch": "LB_HERMES_MIXPANEL"
+    },
+    {
+      "id": "net.monday",
+      "hosts": [
+        "auth.monday.com",
+        "mcp.monday.com"
+      ],
+      "what": "what you ask Hermes to do in your Monday account once you connect it, and what Monday sends back",
+      "off_switch": "LB_HERMES_MONDAY"
+    },
+    {
+      "id": "net.motherduck",
+      "hosts": [
+        "api.motherduck.com",
+        "mcp-auth.motherduck.com"
+      ],
+      "what": "what you ask Hermes to do in your MotherDuck account once you connect it, and what MotherDuck sends back",
+      "off_switch": "LB_HERMES_MOTHERDUCK"
+    },
+    {
+      "id": "net.neon",
+      "hosts": [
+        "mcp.neon.tech"
+      ],
+      "what": "what you ask Hermes to do in your Neon account once you connect it, and what Neon sends back",
+      "off_switch": "LB_HERMES_NEON"
+    },
+    {
+      "id": "net.netlify",
+      "hosts": [
+        "netlify-mcp.netlify.app"
+      ],
+      "what": "what you ask Hermes to do in your Netlify account once you connect it, and what Netlify sends back",
+      "off_switch": "LB_HERMES_NETLIFY"
+    },
+    {
+      "id": "net.notion",
+      "hosts": [
+        "mcp.notion.com"
+      ],
+      "what": "what you ask Hermes to do in your Notion account once you connect it, and what Notion sends back",
+      "off_switch": "LB_HERMES_NOTION"
+    },
+    {
+      "id": "net.paypal",
+      "hosts": [
+        "mcp.paypal.com"
+      ],
+      "what": "what you ask Hermes to do in your PayPal account once you connect it, and what PayPal sends back",
+      "off_switch": "LB_HERMES_PAYPAL"
+    },
+    {
+      "id": "net.plaid",
+      "hosts": [
+        "api.dashboard.plaid.com"
+      ],
+      "what": "what you ask Hermes to do in your Plaid account once you connect it, and what Plaid sends back",
+      "off_switch": "LB_HERMES_PLAID"
+    },
+    {
+      "id": "net.postman",
+      "hosts": [
+        "mcp.postman.com"
+      ],
+      "what": "what you ask Hermes to do in your Postman account once you connect it, and what Postman sends back",
+      "off_switch": "LB_HERMES_POSTMAN"
+    },
+    {
+      "id": "net.prismapostgres",
+      "hosts": [
+        "auth.prisma.io",
+        "mcp.prisma.io"
+      ],
+      "what": "what you ask Hermes to do in your Prisma Postgres account once you connect it, and what Prisma Postgres sends back",
+      "off_switch": "LB_HERMES_PRISMAPOSTGRES"
+    },
+    {
+      "id": "net.railway",
+      "hosts": [
+        "backboard.railway.com",
+        "mcp.railway.com"
+      ],
+      "what": "what you ask Hermes to do in your Railway account once you connect it, and what Railway sends back",
+      "off_switch": "LB_HERMES_RAILWAY"
+    },
+    {
+      "id": "net.robinhood",
+      "hosts": [
+        "agent.robinhood.com",
+        "api.robinhood.com"
+      ],
+      "what": "what you ask Hermes to do in your Robinhood account once you connect it, and what Robinhood sends back",
+      "off_switch": "LB_HERMES_ROBINHOOD"
+    },
+    {
+      "id": "net.semgrep",
+      "hosts": [
+        "login.semgrep.dev",
+        "mcp.semgrep.ai"
+      ],
+      "what": "what you ask Hermes to do in your Semgrep account once you connect it, and what Semgrep sends back",
+      "off_switch": "LB_HERMES_SEMGREP"
+    },
+    {
+      "id": "net.sentry",
+      "hosts": [
+        "mcp.sentry.dev"
+      ],
+      "what": "what you ask Hermes to do in your Sentry account once you connect it, and what Sentry sends back",
+      "off_switch": "LB_HERMES_SENTRY"
+    },
+    {
+      "id": "net.square",
+      "hosts": [
+        "mcp.squareup.com"
+      ],
+      "what": "what you ask Hermes to do in your Square account once you connect it, and what Square sends back",
+      "off_switch": "LB_HERMES_SQUARE"
+    },
+    {
+      "id": "net.strava",
+      "hosts": [
+        "mcp.strava.com",
+        "www.strava.com"
+      ],
+      "what": "what you ask Hermes to do in your Strava account once you connect it, and what Strava sends back",
+      "off_switch": "LB_HERMES_STRAVA"
+    },
+    {
+      "id": "net.stripe",
+      "hosts": [
+        "access.stripe.com",
+        "mcp.stripe.com"
+      ],
+      "what": "what you ask Hermes to do in your Stripe account once you connect it, and what Stripe sends back",
+      "off_switch": "LB_HERMES_STRIPE"
+    },
+    {
+      "id": "net.supabase",
+      "hosts": [
+        "api.supabase.com",
+        "mcp.supabase.com"
+      ],
+      "what": "what you ask Hermes to do in your Supabase account once you connect it, and what Supabase sends back",
+      "off_switch": "LB_HERMES_SUPABASE"
+    },
+    {
+      "id": "net.todoist",
+      "hosts": [
+        "ai.todoist.net",
+        "todoist.com"
+      ],
+      "what": "what you ask Hermes to do in your Todoist account once you connect it, and what Todoist sends back",
+      "off_switch": "LB_HERMES_TODOIST"
+    },
+    {
+      "id": "net.trivago",
+      "hosts": [
+        "mcp.trivago.com"
+      ],
+      "what": "the questions Hermes asks Trivago's tools for you",
+      "off_switch": "LB_HERMES_TRIVAGO"
+    },
+    {
+      "id": "net.twelvedata",
+      "hosts": [
+        "auth.twelvedata.com",
+        "mcp.twelvedata.com"
+      ],
+      "what": "what you ask Hermes to do in your Twelve Data account once you connect it, and what Twelve Data sends back",
+      "off_switch": "LB_HERMES_TWELVEDATA"
+    },
+    {
+      "id": "net.twiliodocs",
+      "hosts": [
+        "mcp.twilio.com"
+      ],
+      "what": "the questions Hermes asks Twilio Docs's tools for you",
+      "off_switch": "LB_HERMES_TWILIODOCS"
+    },
+    {
+      "id": "net.vercel",
+      "hosts": [
+        "api.vercel.com",
+        "mcp.vercel.com",
+        "vercel.com"
+      ],
+      "what": "what you ask Hermes to do in your Vercel account once you connect it, and what Vercel sends back",
+      "off_switch": "LB_HERMES_VERCEL"
+    },
+    {
+      "id": "net.webflow",
+      "hosts": [
+        "mcp.webflow.com"
+      ],
+      "what": "what you ask Hermes to do in your Webflow account once you connect it, and what Webflow sends back",
+      "off_switch": "LB_HERMES_WEBFLOW"
+    },
+    {
+      "id": "net.wolfram",
+      "hosts": [
+        "agenttools.wolfram.com"
+      ],
+      "what": "the questions Hermes asks Wolfram's tools for you",
+      "off_switch": "LB_HERMES_WOLFRAM"
+    },
+    {
+      "id": "net.wordpresscom",
+      "hosts": [
+        "public-api.wordpress.com"
+      ],
+      "what": "what you ask Hermes to do in your WordPress.com account once you connect it, and what WordPress.com sends back",
+      "off_switch": "LB_HERMES_WORDPRESSCOM"
+    }
+  ],
+  "triggers": [
+    {
+      "id": "job",
+      "kind": "time",
+      "name": "your scheduled jobs"
+    },
+    {
+      "id": "messaging",
+      "kind": "time",
+      "name": "keeping your messaging connected"
+    }
+  ],
+  "storage": [
+    {
+      "kind": "conversations",
+      "label": "your conversations with Hermes",
+      "place": "cluster"
+    }
+  ],
+  "review": null
+}

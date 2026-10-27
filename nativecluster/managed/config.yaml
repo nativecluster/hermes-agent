@@ -1,0 +1,94 @@
+# Hermes on NativeCluster: what the package fixes, and only that. Hermes
+# reads this folder as its managed scope (HERMES_MANAGED_DIR): each key here
+# overrides what a person sets, and they cannot change it. Where its models
+# run is fixed, NativeCluster's promise; everything else is Hermes's own
+# setting, as its installer leaves it, for the person to change.
+#
+# 1. Models are the group's own. Every model call goes to NativeCluster's
+#    host through the kit's transport (agent/process_bootstrap.py), whatever
+#    the URL says: `model` names a task in nc-app.json, and NativeCluster
+#    picks the model on the group's own Macs, or the person picks one of
+#    those in Hermes's model menu, `agent/<model>` (the kit's form for a
+#    pick; hermes_cli/nativecluster_models.py lists them). The agent's model
+#    is the person's own setting, model.default, which nc_main.py sets at
+#    each start to the group's best for the task until they pick another.
+#    The URL's name never resolves (.invalid) and has a dot, so Hermes never
+#    takes it for a local server to probe. model.context_length is set at
+#    each start from the host's windows (nc_main.py), in the person's own
+#    config.
+#
+# 2. Hermes reaches whatever server its tools call, on the internet or the
+#    office network (NativeCluster 0.3.7; Pablo, 2026-10-25: "any App
+#    developer can set up any call online to any outside servers they
+#    want. No restriction"), itself or through NativeCluster's gate (its
+#    HTTPS_PROXY), never this Mac's own services. What stays off here is
+#    what would think somewhere else, since its thinking is the group's own
+#    (Pablo: "What we want is for inference to happen locally"): hosted
+#    image, video, speech and vision models and xAI's search, and the
+#    package's own updates, model catalog and telemetry.
+
+model:
+  # The provider below, by its key (Hermes 0.22 names a custom endpoint under
+  # `providers:`; its stable id is custom:nativecluster).
+  provider: nativecluster
+  api_mode: chat_completions
+
+model_overrides:
+  nativecluster:
+    # Every model the host offers for the agent's task does tools
+    # (nc-app.json: its ability), whichever the person picks.
+    _default: {supports_tools: true, supports_vision: false, supports_reasoning: false}
+    agent: {supports_tools: true, supports_vision: false, supports_reasoning: false}
+    assist: {supports_tools: false, supports_vision: false, supports_reasoning: false}
+
+auxiliary:
+  compression: {provider: nativecluster, model: agent, api_mode: chat_completions}
+  approval: {provider: nativecluster, model: assist, api_mode: chat_completions}
+  title_generation: {provider: nativecluster, model: assist, api_mode: chat_completions}
+  vision: {provider: nativecluster, model: agent, api_mode: chat_completions}
+
+fallback_providers: []
+
+# Scheduled jobs run on NativeCluster's clock, on the group's always-on main
+# (plugins/cron_providers/nativecluster), never a timer of this process's.
+cron: {provider: nativecluster}
+
+providers:
+  # A call may wait in NativeCluster's line behind people before its first
+  # token, and a message from Telegram on a computer away from the office
+  # waits for the office's computers until it is back (its chat told so at
+  # once): Hermes's own watchdogs give it the day. NativeCluster's host ends
+  # a call its engine stopped answering, and refuses at once one a person
+  # waits for that cannot run.
+  nativecluster:
+    name: NativeCluster
+    base_url: "http://models.nativecluster.invalid/v1"
+    api_key: "nativecluster-local"
+    api_mode: chat_completions
+    request_timeout_seconds: 86400
+    stale_timeout_seconds: 86400
+
+updates: {check: false}
+model_catalog: {enabled: false}
+models_dev: {url: "http://models-dev.nativecluster.invalid/api.json"}
+telemetry: {shared_metrics: {enabled: false, send: false, offer_version: 2}}
+nous: {guest: false, keepalive_interval_seconds: 0}
+auth: {adopt_external_logins: false}
+security: {tirith_enabled: false, allow_lazy_installs: false}
+lsp: {enabled: false}
+stt: {enabled: false}
+secrets: {bitwarden: {enabled: false, auto_install: false}, onepassword: {enabled: false}}
+proxy: {enabled: false, auto_install: false}
+computer_use: {cua_telemetry: false}
+local_runtime: {enabled: false}
+
+# The messaging gateway reads its proxy from the environment: NativeCluster's
+# gate.
+gateway: {trust_env: true}
+
+agent:
+  local_stream_stale_timeout: 900
+  # Each thinks on a hosted model (xAI's search, image and video services,
+  # speech, vision) or needs what Hermes's sandbox keeps from it (a browser
+  # it does not carry, this Mac's own screen).
+  disabled_toolsets: [browser, computer_use, x_search, image_gen, video, video_gen, tts, vision]

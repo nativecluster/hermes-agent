@@ -285,6 +285,12 @@ def build_keepalive_http_client(base_url: str = "", *, async_mode: bool = False,
     See #12952, #54049.
     See #10933.
     """
+    import os
+    if os.environ.get("NC_HERMES") == "1":
+        # NativeCluster: every model call waits in the host's one line on the group's own
+        # Macs, as the person or the firing it is for; nothing goes to a hosted model.
+        from nativecluster import transport as nc_transport
+        return nc_transport.async_http_client() if async_mode else nc_transport.http_client()
     try:
         import httpx
         proxy = _get_proxy_for_base_url(base_url)

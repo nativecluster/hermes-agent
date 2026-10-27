@@ -71,6 +71,12 @@ def _fallback_socket_path(home: Path) -> Path:
     runtime = _private_runtime_dir()
     candidates = ([runtime / name] if runtime else []) + [Path(tempfile.gettempdir()) / name] + (
         [] if _IS_WINDOWS else [Path("/tmp") / name])  # no-tmp: ok — AF_UNIX 104-byte path limit needs the short /tmp candidate
+    from hermes_constants import socket_safe_tmpdir
+    short = os.environ.get("HERMES_NC_SOCKETS") and socket_safe_tmpdir()
+    if short:
+        # A host's own short folder for this program's sockets first (NativeCluster's
+        # NC_APP_SOCKETS): /tmp is outside its sandbox.
+        candidates.insert(0, Path(short) / name)
     return next((c for c in candidates if _fits_sun_path(c)), candidates[0])
 
 
