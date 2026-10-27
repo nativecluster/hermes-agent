@@ -160,7 +160,9 @@ async def start_gateway_api(runner, *, host: str = "127.0.0.1", port: int = 0) -
     from hermes_cli import embedded_gateway
     hosted = embedded_gateway.listener()
     if hosted is not None:
-        listener, wrap = hosted
+        # A copy of it: the server closes its socket as it stops, and the gateway starts again
+        # on the host's socket after a restart (a messaging platform's token saved).
+        listener, wrap = hosted[0].dup(), hosted[1]
     else:
         family, kind, proto, _, address = socket.getaddrinfo(
             host, port, type=socket.SOCK_STREAM,
