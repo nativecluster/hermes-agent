@@ -43,10 +43,14 @@ DESKTOP = os.path.join(HERE, "desktop")
 SKILLS_HUB = "https://hermes-agent.nousresearch.com"
 
 
+# Images from any https address: a connector's logo is its vendor's icon or site
+# favicon, loaded as a plain image the way Hermes's desktop app loads it
+# (components/ui/connector-logo.tsx). Scripts, frames and connections stay this
+# origin's own.
 def page_policy():
     frames = "'self' blob: data:" + ("" if os.environ.get("LB_HERMES_SKILLS") == "0" else " " + SKILLS_HUB)
     return ("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; "
-            "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; "
             "media-src 'self' data: blob:; connect-src 'self'; frame-src " + frames + "; "
             "worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'").encode()
 TURN_PATH = "/nc/turn"
