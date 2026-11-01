@@ -68,3 +68,36 @@ def test_a_terminal_runs_a_shell_in_the_persons_folder(monkeypatch, tmp_path):
     assert str(tmp_path.resolve()) in out or str(tmp_path) in out
     assert "token=none" in out, "the shell inherits none of this process's credentials"
     assert msgs[-1] == {"type": "exit", "code": 3, "signal": None}
+
+
+def test_a_refused_terminal_says_why_in_words(monkeypatch, tmp_path):
+    # Found 2026-11-01 on a 0.4.6 test host: with the terminal item not yet
+    # given when Hermes started, the panel said "... only when the group
+    # allows it (None)." It says so without the None, and that an OK given
+    # since takes effect when Hermes starts again (its sandbox is fixed at
+    # its start).
+    nc_main = _nc_main(monkeypatch)
+    monkeypatch.setenv("TERMINAL_CWD", str(tmp_path))
+    import pty
+
+    def refused():
+        raise OSError("out of pty devices")
+
+    monkeypatch.setattr(pty, "fork", refused)
+    sent, inbox = [], asyncio.Queue()
+
+    async def receive():
+        return await inbox.get()
+
+    async def send(m):
+        sent.append(m)
+
+    async def run():
+        await inbox.put({"type": "websocket.connect"})
+        await asyncio.wait_for(nc_main._terminal({"query_string": b""}, receive, send), 5)
+
+    asyncio.run(run())
+    msgs = [json.loads(m["text"]) for m in sent if m.get("type") == "websocket.send"]
+    assert msgs[0]["type"] == "error" and "None" not in msgs[0]["message"]
+    assert "(out of pty devices)" in msgs[0]["message"] and "starts again" in msgs[0]["message"]
+    assert sent[-1] == {"type": "websocket.close", "code": 1011}

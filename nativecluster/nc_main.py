@@ -351,9 +351,15 @@ async def _terminal(scope, receive, send):
     try:
         pid, fd = pty.fork()
     except OSError as e:
+        # The sandbox this process started in decides, for as long as it
+        # runs: an administrator's OK given since then counts from its next
+        # start (NativeCluster 0.4.6 starts a running app again only for an
+        # update or a stop of its own).
+        why = e.strerror or str(e)
         await send({"type": "websocket.send", "text": json.dumps({"type": "error", "message": (
             "This Hermes may not open a terminal here: NativeCluster lets an app open one only "
-            "when the group allows it (%s)." % e.strerror)})})
+            "when the group allows it%s. If an administrator allowed it after Hermes started, "
+            "terminals open once Hermes starts again." % (" (%s)" % why if why else ""))})})
         return await send({"type": "websocket.close", "code": 1011})
     if pid == 0:  # the shell, in the terminal
         try:
