@@ -2,7 +2,7 @@
   "format": "nc-app.v1",
   "id": "hermes",
   "name": "Hermes by Nous Research",
-  "version": "0.22.5",
+  "version": "0.22.6",
   "min_host": "0.4.0",
   "per_person": true,
   "program": "hermes",
@@ -76,9 +76,10 @@
       "id": "net.nous",
       "hosts": [
         "portal.nousresearch.com",
-        "connector-gateway.nousresearch.com"
+        "connector-gateway.nousresearch.com",
+        "logos.composio.dev"
       ],
-      "what": "your Nous account's sign-in, and what you ask of the accounts you connect through Nous's connectors (Gmail, Google Calendar and others) and their answers, which pass through Nous's connector service",
+      "what": "your Nous account's sign-in, and what you ask of the accounts you connect through Nous's connectors (Gmail, Google Calendar and others) and their answers, which pass through Nous's connector service; and the names of the connectors you see, for their logos",
       "off_switch": "LB_HERMES_NOUS"
     },
     {
@@ -103,6 +104,7 @@
         "codeload.github.com",
         "raw.githubusercontent.com",
         "objects.githubusercontent.com",
+        "*.githubusercontent.com",
         "nousresearch.github.io",
         "skills.sh",
         "www.skills.sh",

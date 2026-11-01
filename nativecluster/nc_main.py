@@ -43,15 +43,31 @@ DESKTOP = os.path.join(HERE, "desktop")
 SKILLS_HUB = "https://hermes-agent.nousresearch.com"
 
 
-# Images from any https address: a connector's logo is its vendor's icon or site
-# favicon, loaded as a plain image the way Hermes's desktop app loads it
-# (components/ui/connector-logo.tsx). Scripts, frames and connections stay this
-# origin's own.
+# What the page loads from elsewhere: only hosts the manifest names, each while
+# its plane is on (Pablo, 2026-10-24: an app page's content comes only from
+# approved hosts). A Nous connector's logo is Composio's (net.nous), loaded as a
+# plain image the way Hermes's desktop app loads it
+# (components/ui/connector-logo.tsx's iconUrl, lib/connector-tools.ts): the
+# connectors' list showed initials in their place while this named none. The
+# Skills Hub's catalogs and their cards' pictures are Nous's docs site and
+# GitHub's (net.skills; app/capabilities/catalog/catalog-data.ts): Skills read
+# "Could not load the catalog" while connections were this origin's alone. An
+# MCP catalog server's mark is Hermes's own glyph for it, else its initial, as
+# in Hermes's desktop app. Scripts stay this origin's own.
+CONNECTOR_LOGOS = "https://logos.composio.dev"
+SKILLS_CATALOG = "https://nousresearch.github.io"
+SKILLS_IMAGES = "https://github.com https://raw.githubusercontent.com https://*.githubusercontent.com"
+
+
 def page_policy():
-    frames = "'self' blob: data:" + ("" if os.environ.get("LB_HERMES_SKILLS") == "0" else " " + SKILLS_HUB)
+    skills = os.environ.get("LB_HERMES_SKILLS") != "0"
+    nous = os.environ.get("LB_HERMES_NOUS") != "0"
+    frames = "'self' blob: data:" + (" " + SKILLS_HUB if skills else "")
+    images = "'self' data: blob:" + (" " + CONNECTOR_LOGOS if nous else "") + (" " + SKILLS_IMAGES if skills else "")
+    connect = "'self'" + (" " + SKILLS_CATALOG if skills else "")
     return ("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; "
-            "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; "
-            "media-src 'self' data: blob:; connect-src 'self'; frame-src " + frames + "; "
+            "style-src 'self' 'unsafe-inline'; img-src " + images + "; font-src 'self' data:; "
+            "media-src 'self' data: blob:; connect-src " + connect + "; frame-src " + frames + "; "
             "worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'").encode()
 TURN_PATH = "/nc/turn"
 # The terminal panel's own terminals (nc-bridge.js's terminal), each a shell

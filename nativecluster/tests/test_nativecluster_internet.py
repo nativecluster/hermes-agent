@@ -180,3 +180,53 @@ def test_no_plane_names_a_hosted_model():
     managed = (ROOT / "nativecluster" / "managed" / "config.yaml").read_text()
     # The model and every auxiliary task are NativeCluster's, fixed by the package.
     assert 'base_url: "http://models.nativecluster.invalid/v1"' in managed and "fallback_providers: []" in managed
+
+
+def _nc_main(monkeypatch):
+    kit = types.ModuleType("nativecluster")
+    kit.otherwise_acting_for = lambda *a, **k: None
+    kit.person_of = lambda scope: ""
+    monkeypatch.setitem(sys.modules, "nativecluster", kit)
+    monkeypatch.syspath_prepend(str(ROOT / "nativecluster"))
+    sys.modules.pop("nc_main", None)
+    import nc_main
+
+    return nc_main
+
+
+def _sources(policy, directive):
+    for part in policy.decode().split(";"):
+        words = part.split()
+        if words and words[0] == directive:
+            return words[1:]
+    raise AssertionError(directive + " missing")
+
+
+def test_the_page_loads_connector_logos_and_the_skills_catalog_from_named_hosts_alone(monkeypatch):
+    # Found 2026-11-01 (Pablo, on Hermes 0.21.6 from the Store: "Hermes didn't
+    # have most of the icons for connectors"): a Nous connector's logo is
+    # Composio's (logos.composio.dev), which the page's policy refused, so the
+    # list showed initials; and Skills read "Could not load the catalog", its
+    # catalog being Nous's docs site's. The page names each such host, as its
+    # plane names it, and nothing wider (no "https:"): an app page's content
+    # comes only from approved hosts (Pablo, 2026-10-24).
+    nc_main = _nc_main(monkeypatch)
+    m = json.loads((ROOT / "nativecluster" / "nc-app.json").read_text())
+    planes = {p["id"]: p["hosts"] for p in m["permissions"] if p["id"].startswith("net.")}
+    monkeypatch.delenv("LB_HERMES_NOUS", raising=False)
+    monkeypatch.delenv("LB_HERMES_SKILLS", raising=False)
+    policy = nc_main.page_policy()
+    images, connect = _sources(policy, "img-src"), _sources(policy, "connect-src")
+    assert "https://logos.composio.dev" in images and "logos.composio.dev" in planes["net.nous"]
+    assert "https://nousresearch.github.io" in connect and "nousresearch.github.io" in planes["net.skills"]
+    for directive in ("img-src", "connect-src", "frame-src", "script-src", "default-src"):
+        for source in _sources(policy, directive):
+            assert source not in ("https:", "http:", "*", "https://*"), (directive, source)
+            if source.startswith("https://"):
+                host = source[len("https://"):]
+                assert any(host in hosts for hosts in planes.values()), (directive, source)
+    # A plane the group turned off takes its hosts off the page.
+    monkeypatch.setenv("LB_HERMES_NOUS", "0")
+    monkeypatch.setenv("LB_HERMES_SKILLS", "0")
+    off = nc_main.page_policy().decode()
+    assert "composio" not in off and "github" not in off and "nousresearch.github.io" not in off

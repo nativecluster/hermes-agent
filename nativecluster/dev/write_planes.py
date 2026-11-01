@@ -35,12 +35,14 @@ FIXED = [
     # product"): an account a person connects (Gmail, Google Calendar,
     # Slack...) is reached by Nous's connector service, once they sign in
     # to their Nous account (a device code; the account is for tools only:
-    # Hermes's models are NativeCluster's).
+    # Hermes's models are NativeCluster's). The connectors' logos are
+    # Composio's, the service under Nous's connectors, which the page loads
+    # by each connector's name (nc_main.py's page_policy).
     {"id": "net.nous",
-     "hosts": ["portal.nousresearch.com", "connector-gateway.nousresearch.com"],
+     "hosts": ["portal.nousresearch.com", "connector-gateway.nousresearch.com", "logos.composio.dev"],
      "what": "your Nous account's sign-in, and what you ask of the accounts you connect through "
              "Nous's connectors (Gmail, Google Calendar and others) and their answers, which pass "
-             "through Nous's connector service",
+             "through Nous's connector service; and the names of the connectors you see, for their logos",
      "off_switch": "LB_HERMES_NOUS"},
     {"id": "net.search",
      # Search services only: never one that answers with a hosted model of
@@ -51,9 +53,13 @@ FIXED = [
      "what": "the words Hermes searches the web for, and the addresses of pages it reads for you, "
              "to the search service set in its settings",
      "off_switch": "LB_HERMES_SEARCH"},
+    # The Skills Hub's catalogs are Nous's docs site's (nousresearch.github.io),
+    # and a card's picture is on GitHub, under any of its user-content names
+    # (app/capabilities/catalog/catalog-data.ts's catalogImageUrl).
     {"id": "net.skills",
      "hosts": ["hermes-agent.nousresearch.com", "api.github.com", "github.com", "codeload.github.com",
-               "raw.githubusercontent.com", "objects.githubusercontent.com", "nousresearch.github.io", "skills.sh", "www.skills.sh",
+               "raw.githubusercontent.com", "objects.githubusercontent.com", "*.githubusercontent.com",
+               "nousresearch.github.io", "skills.sh", "www.skills.sh",
                "clawhub.ai", "chat-agents.lobehub.com", "browse.sh"],
      "what": "the names of skills you look for or install from the Skills Hub",
      "off_switch": "LB_HERMES_SKILLS"},
