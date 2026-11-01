@@ -50,3 +50,24 @@ def test_a_jobs_calls_name_the_persons_profile():
         "/api/cron/jobsx",
         "/api/sessions?limit=5",
     ]
+
+
+def test_a_list_of_every_profile_is_the_persons_own():
+    # Found 2026-11-01 on a 0.4.6 test host: Artifacts showed "Artifacts
+    # failed to load: profile_scope_mismatch", its list of conversations
+    # asking for profile=all, which the gateway refuses to one profile's
+    # ticket. Hermes here has one profile, the person's own.
+    asked = _asked([
+        {"path": "/api/profiles/sessions?limit=30&offset=0&min_messages=1&archived=exclude&order=recent&profile=all"},
+        {"path": "/api/profiles/sessions?limit=200&profile=all&source=cron"},
+        {"path": "/api/profiles/sessions/sidebar?recents_profile=all&limit=5"},
+        {"path": "/api/profiles/sessions?limit=5&profile=work"},
+        {"path": "/api/profiles/allthings?profile=all"},
+    ])
+    assert asked == [
+        "/api/profiles/sessions?limit=30&offset=0&min_messages=1&archived=exclude&order=recent&profile=default",
+        "/api/profiles/sessions?limit=200&profile=default&source=cron",
+        "/api/profiles/sessions/sidebar?recents_profile=default&limit=5",
+        "/api/profiles/sessions?limit=5&profile=work",
+        "/api/profiles/allthings?profile=all",
+    ]

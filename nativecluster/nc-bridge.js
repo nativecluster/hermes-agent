@@ -71,10 +71,18 @@
   // pathWithProfileScope): every route of a job's (its runs, pause, run now,
   // edit, delete; hermes_cli/dashboard_auth/native_http.py). Here there is one
   // profile, the person's own.
+  // Its lists across every profile (Artifacts, the command palette's
+  // conversations: profile=all) are the person's one profile here, which the
+  // gateway answers for (it refuses "all" to a profile's own ticket:
+  // profile_scope_mismatch).
   function scopedPath(req) {
     var path = req.path || ''
+    var own = encodeURIComponent(req.profile || 'default')
+    if (/^\/api\/profiles\/(sessions|sessions\/sidebar|projects\/tree)(\?|$)/.test(path)) {
+      return path.replace(/([?&](?:profile|recents_profile)=)(?:all|__all__)(?=&|#|$)/g, '$1' + own)
+    }
     if (!/^\/api\/cron\/jobs(\/|\?|$)/.test(path) || /[?&]profile=/.test(path)) return path
-    return path + (path.indexOf('?') < 0 ? '?' : '&') + 'profile=' + encodeURIComponent(req.profile || 'default')
+    return path + (path.indexOf('?') < 0 ? '?' : '&') + 'profile=' + own
   }
 
   // REST calls go to the Hermes server through this origin.
