@@ -34,6 +34,7 @@ import { AlertTriangle, Cpu, Loader2 } from '@/lib/icons'
 import { isSubmitEnter } from '@/lib/ime'
 import { catalogProviderMatches, findCatalogProvider } from '@/lib/model-options'
 import { composerServiceTier } from '@/lib/model-status-label'
+import { nativeClusterModelName, onNativeCluster } from '@/lib/native-cluster'
 import { cn } from '@/lib/utils'
 import { showLargeModelNotice } from '@/store/agent-notices'
 import { $customModels, withCustomModels } from '@/store/custom-models'
@@ -908,7 +909,12 @@ export function ModelSettings({ onMainModelChanged, scopeProfile, subpage }: Mod
         showLargeModelNotice(result.notice)
       }
       setSwitchStaleAux(result.stale_aux ?? [])
-      notify({ kind: 'success', title: m.mainAppliedTitle, message: m.mainAppliedMessage(model) })
+      notify({
+        kind: 'success',
+        title: m.mainAppliedTitle,
+        // NativeCluster: the model by its name, as the menus show it.
+        message: m.mainAppliedMessage(onNativeCluster() ? nativeClusterModelName(model) : model)
+      })
 
       // Live UI stores mirror the ACTIVE profile's model; a scoped apply
       // changed a different profile and must not repaint them.

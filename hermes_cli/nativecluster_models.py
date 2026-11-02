@@ -10,13 +10,22 @@ picking one sends the agent's calls to that model while the host offers it,
 and to the task's best when it no longer does. The menu holds that one row:
 the hosted providers Hermes knows are not the group's, and a pick of theirs
 would reach no model here.
+
+Settings → Model finds that row under every name a config gives the
+provider (``model.provider: nativecluster`` in the package's settings, the
+menu's ``custom:nativecluster``, a 0.21 config's ``custom``), so it shows
+"NativeCluster" with the group's models (Pablo, 2026-11-02: "currently
+hermes doesn't show our models in the model selection menu"). The agent's
+window is the one the host names for the model picked (``context_length``):
+a pick sets it, Hermes reads it for any of the group's models, and nc_main.py
+sets it at each start.
 """
 
 from __future__ import annotations
 
 import logging
 import os
-from typing import Any, List, Optional
+from typing import Any, List
 
 logger = logging.getLogger(__name__)
 
@@ -28,9 +37,15 @@ BASE_URL = "http://models.nativecluster.invalid/v1"
 # providers.nativecluster), by its stable id; the others are what a config may read as.
 PROVIDER = "custom:nativecluster"
 PROVIDER_NAMES = ("", "nativecluster", PROVIDER, "custom")
+# The names the row also answers to in Hermes's settings pages (lib/model-options.ts's
+# catalogProviderMatches): the package's settings' key and a 0.21 config's provider.
+ALIASES = ("nativecluster", "custom")
 LABEL = "NativeCluster"
 # Hermes needs a window of at least this many tokens (nc_main.py).
 WINDOW_MIN = 64000
+# The window Hermes is given for a model the host names none for (one not yet on
+# this Mac, or a host that cannot be asked): one that holds Hermes's.
+WINDOW_UNKNOWN = 65536
 
 
 def enabled() -> bool:
@@ -83,17 +98,37 @@ def offered() -> List[str]:
     return out
 
 
-def window(names: Optional[List[str]] = None) -> int:
-    """The smallest window, in tokens, among the offered models (0 when the
-    host names none), so a conversation fits whichever one is picked."""
+def is_ours(provider: str = "", base_url: str = "") -> bool:
+    """Whether a model route is the group's: the package's provider by its
+    key or its menu id, or its address."""
+    named = (provider or "").strip().lower() in ("nativecluster", PROVIDER)
+    return named or (base_url or "").strip().rstrip("/") == BASE_URL
+
+
+def window_for(value: str) -> int:
+    """The window, in tokens, the host runs the model a menu value names in
+    (``agent/<model>``, or the model's name; the task alone is the task's
+    best), 0 when the host names none or cannot be asked."""
     try:
         from nativecluster import models
 
-        windows = models().answer(TASK).get("windows") or {}
+        answer = models().answer(TASK)
     except Exception:  # noqa: BLE001
         return 0
-    sizes = [windows[n] for n in (offered() if names is None else names) if isinstance(windows.get(n), int) and windows[n] > 0]
-    return min(sizes) if sizes else 0
+    value = (value or "").strip()
+    name = value[len(TASK) + 1:] if value.startswith(TASK + "/") else value
+    if name in ("", TASK):
+        names = [n for n in answer.get("models") or [] if isinstance(n, str) and n]
+        name = names[0] if names else ""
+    window = (answer.get("windows") or {}).get(name)
+    return window if isinstance(window, int) and window > 0 else 0
+
+
+def context_length(value: str) -> int:
+    """The window Hermes is given for the agent's model (model.context_length,
+    Settings → Model's context window): the one the host names for the model
+    picked, else WINDOW_UNKNOWN."""
+    return window_for(value) or WINDOW_UNKNOWN
 
 
 def provider_row(current_provider: str = "", current_model: str = "") -> dict:
@@ -108,6 +143,7 @@ def provider_row(current_provider: str = "", current_model: str = "") -> dict:
     return {
         "slug": PROVIDER,
         "name": LABEL,
+        "aliases": list(ALIASES),
         "is_current": current,
         "is_user_defined": False,
         "models": names,

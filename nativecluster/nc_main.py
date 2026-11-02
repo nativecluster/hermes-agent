@@ -147,10 +147,13 @@ def _work_folder(data):
 
 
 # Hermes needs a window of at least 64,000 tokens. The host says the
-# window of the model it would seat for the agent's task on this Mac; Hermes
-# is given that, up to WINDOW_CAP: it condenses a conversation as it nears
-# its window, and a long prompt takes this Mac minutes to read.
-WINDOW_MIN, WINDOW_CAP = 64000, 65536
+# window each of the group's models runs in; Hermes is given the one of the
+# model its person picked (hermes_cli/nativecluster_models.py's
+# context_length, what Settings → Model shows), the hardware's measure
+# rather than a number of the package's (Pablo, 2026-10-29: "Our system
+# ideally is smart enough to know what the capacity of the system is"). It
+# condenses a conversation as it nears that window.
+WINDOW_MIN = 64000
 
 
 # Where a person's Hermes starts, as Hermes's own settings they may change
@@ -169,6 +172,15 @@ FIRST_SETTINGS = (
     (("telemetry", "shared_metrics", "offer_version"), 2),
     (("auxiliary", "title_generation", "model_upgrade_enabled"), False),
     (("auxiliary", "background_review", "enabled"), False),
+    # Hermes's helper tasks on NativeCluster's tasks (nc-app.json): the agent's
+    # best reads images and condenses conversations, assist's names them and
+    # judges a command's risk. Their provider is fixed to the group's models
+    # (managed/config.yaml); the model is the person's to change in Settings →
+    # Model → Auxiliary models, among the group's models alone.
+    (("auxiliary", "vision", "model"), "agent"),
+    (("auxiliary", "compression", "model"), "agent"),
+    (("auxiliary", "approval", "model"), "assist"),
+    (("auxiliary", "title_generation", "model"), "assist"),
     (("code_execution", "mode"), "strict"),
 )
 
@@ -185,20 +197,12 @@ def _person_config(home):
     first settings where the person set none, the agent's model (the
     group's best for its task until the person picks another of the
     group's, hermes_cli/nativecluster_models.py), model.context_length
-    from the host's windows and the line's plugin on at every start; the
-    rest is theirs, kept."""
+    the window the host names for that model, and the line's plugin on at
+    every start; the rest is theirs, kept."""
     import hermes_yaml as yaml  # Hermes's own YAML (ruamel underneath): the package carries no PyYAML
     from hermes_cli import nativecluster_models as ncm
 
     offered = ncm.offered()
-    try:
-        window = ncm.window(offered) or nc.models().window("agent") or 0
-    except Exception as e:  # noqa: BLE001
-        print("hermes: the host's window for the agent's task: %s" % e, file=sys.stderr)
-        window = 0
-    if window and window < WINDOW_MIN:
-        print("hermes: the agent's model holds %d tokens here; Hermes needs %d" % (window, WINDOW_MIN), file=sys.stderr)
-    length = min(window, WINDOW_CAP) if window else WINDOW_CAP
     path = os.path.join(home, "config.yaml")
     try:
         with open(path) as f:
@@ -208,19 +212,38 @@ def _person_config(home):
     if not isinstance(config, dict):
         config = {}
     changed = False
-    for keys, value in FIRST_SETTINGS + ((("model", "context_length"), length),):
+    for keys, value in FIRST_SETTINGS:
         node = config
         for k in keys[:-1]:
             if not isinstance(node.get(k), dict):
                 node[k] = {}
             node = node[k]
-        if keys[-1] not in node or (keys == ("model", "context_length") and node[keys[-1]] != value):
+        if keys[-1] not in node:
             node[keys[-1]] = value
             changed = True
+    if not isinstance(config.get("model"), dict):
+        config["model"] = {}
     model = config["model"]
     agent = _agent_model(model.get("default"), offered)
     if agent != model.get("default"):
         model["default"] = agent
+        changed = True
+    for key in ("fallback_providers", "fallback_model"):
+        # A fallback is one of the group's models, as Settings → Model offers
+        # them; one a hand wrote for another provider is dropped.
+        chain = config.get(key)
+        if key not in config or chain in (None, []):
+            continue
+        entries = chain if isinstance(chain, list) else [chain]
+        kept = [e for e in entries if isinstance(e, dict) and ncm.is_ours(str(e.get("provider") or ""), str(e.get("base_url") or ""))]
+        if kept != entries:
+            config[key] = kept if isinstance(chain, list) else (kept[0] if kept else None)
+            changed = True
+    length = ncm.context_length(agent)
+    if length < WINDOW_MIN:
+        print("hermes: the agent's model holds %d tokens here; Hermes needs %d" % (length, WINDOW_MIN), file=sys.stderr)
+    if model.get("context_length") != length:
+        model["context_length"] = length
         changed = True
     if not isinstance(config.get("plugins"), dict):
         config["plugins"] = {}

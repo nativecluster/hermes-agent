@@ -2221,6 +2221,14 @@ def get_model_context_length(
     # 0. Explicit config override — user knows best
     if isinstance(config_context_length, int) and config_context_length > 0:
         return config_context_length
+    # NativeCluster: one of the group's models runs in the window the host names for it on the
+    # group's Macs, whatever a catalog says of a model by that name
+    # (hermes_cli/nativecluster_models.py).
+    from hermes_cli import nativecluster_models as _ncm
+    if _ncm.enabled() and _ncm.is_ours(provider, base_url):
+        _nc_window = _ncm.window_for(model)
+        if _nc_window:
+            return _nc_window
     if (provider or "").strip().lower() == "moa":
         ctx = _resolve_moa_context_length(model, custom_providers)
         if ctx is not None:

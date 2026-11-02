@@ -1,3 +1,5 @@
+import { modelDisplayParts } from '@/lib/model-status-label'
+
 /**
  * NativeCluster runs Hermes on a group's own Macs (its browser bridge sets
  * `nativeCluster`): every model call goes to the group's models, which the
@@ -8,6 +10,29 @@
  */
 export const onNativeCluster = (): boolean =>
   typeof window !== 'undefined' && window.hermesDesktop?.nativeCluster === true
+
+/** NativeCluster's tasks (the app's manifest): a model value that names one
+ *  alone, `agent` or `assist`, is the group's best for it, which NativeCluster
+ *  picks on its Macs; `<task>/<model>` is a person's pick of one of the
+ *  group's models (hermes_cli/nativecluster_models.py). */
+const NATIVE_CLUSTER_TASKS = new Set(['agent', 'assist'])
+
+/** How Hermes's settings name one of the group's models: by its name, as the
+ *  composer's model menu does (`agent/gemma4:31b-q8` is "Gemma4:31B" with a
+ *  "Q8" tag), and the task alone as the best one there is. */
+export function nativeClusterModelParts(model: string): { name: string; tag: string } {
+  if (NATIVE_CLUSTER_TASKS.has(model.trim())) {
+    return { name: 'Best available', tag: '' }
+  }
+
+  return modelDisplayParts(model)
+}
+
+export function nativeClusterModelName(model: string): string {
+  const { name, tag } = nativeClusterModelParts(model)
+
+  return tag ? `${name} ${tag}` : name
+}
 
 /** NativeCluster's words for Hermes's first screen, where Hermes would ask
  *  for a model provider: its models are the group's, so the one account it

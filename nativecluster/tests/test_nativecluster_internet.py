@@ -178,8 +178,10 @@ def test_no_plane_names_a_hosted_model():
     for model_host in MODEL_HOSTS:
         assert not any(names(h, model_host) for h in hosts), model_host
     managed = (ROOT / "nativecluster" / "managed" / "config.yaml").read_text()
-    # The model and every auxiliary task are NativeCluster's, fixed by the package.
-    assert 'base_url: "http://models.nativecluster.invalid/v1"' in managed and "fallback_providers: []" in managed
+    # The model and every auxiliary task are NativeCluster's, fixed by the package; a
+    # fallback is one of the group's models (nc_main.py keeps no other at a start).
+    assert 'base_url: "http://models.nativecluster.invalid/v1"' in managed
+    assert managed.count("{provider: nativecluster, api_mode: chat_completions}") == 4
 
 
 def _nc_main(monkeypatch):

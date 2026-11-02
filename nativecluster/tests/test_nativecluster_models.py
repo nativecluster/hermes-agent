@@ -57,7 +57,6 @@ def test_the_menu_offers_the_groups_models_that_hold_hermess_window(monkeypatch)
 
     assert ncm.offered() == ["gemma4:31b", "qwen3.8:27b"], "a model whose window here is under Hermes's is left out"
     assert asked[0] == ("agent", "chat")
-    assert ncm.window() == 131072, "the smallest window among the offered, so either pick fits"
     row = ncm.provider_row("nativecluster", "agent/qwen3.8:27b")
     assert (row["slug"], row["name"], row["is_current"]) == ("custom:nativecluster", "NativeCluster", True)
     assert row["models"] == ["agent/gemma4:31b", "agent/qwen3.8:27b"]
@@ -113,10 +112,11 @@ def test_hermes_starts_on_the_groups_best_until_its_person_picks(monkeypatch, tm
     nc_main = _nc_main(monkeypatch, ANSWER)
     first = _start(nc_main, tmp_path, None)
     assert first["model"]["default"] == "agent/gemma4:31b"
-    assert first["model"]["context_length"] == 65536
+    assert first["model"]["context_length"] == 262144, "the best's window, as the host names it"
 
     picked = _start(nc_main, tmp_path, {**first, "model": {**first["model"], "default": "agent/qwen3.8:27b"}})
     assert picked["model"]["default"] == "agent/qwen3.8:27b", "a pick the group offers is kept"
+    assert picked["model"]["context_length"] == 131072, "the window follows the pick"
 
     for before in ("agent/gone:7b", "agent", "nous/hermes-4-405b"):
         again = _start(nc_main, tmp_path, {**first, "model": {**first["model"], "default": before}})
@@ -138,3 +138,86 @@ def test_a_pick_is_kept_while_the_host_names_no_model(monkeypatch, tmp_path):
     kept = _start(nc_main, tmp_path, {"model": {"default": "agent/qwen3.8:27b"}})
     assert kept["model"]["default"] == "agent/qwen3.8:27b"
     assert _start(nc_main, tmp_path, {"model": {}})["model"]["default"] == "agent"
+
+
+# Pablo, 2026-11-02, on Hermes 0.21.6's Settings → Model → Main model (provider
+# "custom", model "agent"; on 0.22.6 provider "nativecluster" and "Set up
+# provider", no model to pick): "currently hermes doesn't show our models in the
+# model selection menu ... we need to modify it to show our models".
+
+MANAGED = ROOT / "nativecluster" / "managed" / "config.yaml"
+
+
+def _matches(row, provider):
+    """apps/desktop/src/lib/model-options.ts's catalogProviderMatches: how
+    Settings finds a saved provider's row."""
+    return provider in (row["slug"], row["name"]) or provider in (row.get("aliases") or [])
+
+
+def test_settings_find_the_groups_models_under_every_name_of_their_provider(monkeypatch):
+    _kit(monkeypatch, ANSWER)
+    from hermes_cli import nativecluster_models as ncm
+
+    managed = yaml.safe_load(MANAGED.read_text())
+    saved = {managed["model"]["provider"]} | {slot["provider"] for slot in managed["auxiliary"].values()}
+    row = ncm.provider_row(managed["model"]["provider"], "agent/gemma4:31b")
+    assert row["name"] == "NativeCluster", "the provider shows as NativeCluster, never custom"
+    for provider in saved | {"custom", row["slug"]}:
+        assert _matches(row, provider), provider
+    assert row["models"] == ["agent/gemma4:31b", "agent/qwen3.8:27b"], "the host's list and order, best first"
+
+
+def test_a_pick_gives_the_agent_its_models_window(monkeypatch):
+    _kit(monkeypatch, ANSWER)
+    monkeypatch.setenv("NC_HERMES", "1")
+    from hermes_cli import nativecluster_models as ncm
+    from hermes_cli.model_switch import ModelSwitchResult, model_selection_config_updates
+
+    before = {"default": "agent/gemma4:31b", "provider": "nativecluster", "context_length": 262144}
+    for provider, base_url in (("custom:nativecluster", ncm.BASE_URL), ("nativecluster", ""), ("custom", ncm.BASE_URL)):
+        result = ModelSwitchResult(success=True, new_model="agent/qwen3.8:27b", target_provider=provider,
+                                   base_url=base_url, api_mode="chat_completions")
+        assert model_selection_config_updates(result, before)["context_length"] == 131072, provider
+    unknown = ModelSwitchResult(success=True, new_model="agent/gemma4:26b-a4b", target_provider="custom:nativecluster",
+                                base_url=ncm.BASE_URL)
+    assert model_selection_config_updates(unknown, before)["context_length"] == ncm.WINDOW_UNKNOWN, \
+        "a model not yet on this Mac: a window that holds Hermes's"
+
+
+def test_hermes_reads_a_group_models_window_from_the_host(monkeypatch):
+    _kit(monkeypatch, ANSWER)
+    monkeypatch.setenv("NC_HERMES", "1")
+    from agent.model_metadata import get_model_context_length
+    from hermes_cli import nativecluster_models as ncm
+
+    assert get_model_context_length("agent/qwen3.8:27b", base_url=ncm.BASE_URL, provider="nativecluster") == 131072
+    assert get_model_context_length("agent", base_url=ncm.BASE_URL, provider="custom:nativecluster") == 262144, \
+        "the task alone runs on its best"
+    assert get_model_context_length("agent/qwen3.8:27b", base_url=ncm.BASE_URL, provider="nativecluster",
+                                    config_context_length=70000) == 70000, "a window the person set wins"
+
+
+def test_the_helpers_provider_is_fixed_and_their_models_are_the_persons(monkeypatch, tmp_path):
+    managed = yaml.safe_load(MANAGED.read_text())
+    assert "fallback_providers" not in managed, "fallbacks among the group's models are the person's"
+    for task, slot in managed["auxiliary"].items():
+        assert slot["provider"] == "nativecluster" and "model" not in slot, task
+
+    nc_main = _nc_main(monkeypatch, ANSWER)
+    first = _start(nc_main, tmp_path, None)
+    assert {task: first["auxiliary"][task]["model"] for task in managed["auxiliary"]} == {
+        "compression": "agent", "approval": "assist", "title_generation": "assist", "vision": "agent"}
+    first["auxiliary"]["compression"]["model"] = "agent/qwen3.8:27b"
+    again = _start(nc_main, tmp_path, first)
+    assert again["auxiliary"]["compression"]["model"] == "agent/qwen3.8:27b", "a person's pick is kept"
+
+
+def test_a_fallback_is_one_of_the_groups_models(monkeypatch, tmp_path):
+    nc_main = _nc_main(monkeypatch, ANSWER)
+    ours = [{"provider": "custom:nativecluster", "model": "agent/qwen3.8:27b"},
+            {"provider": "nativecluster", "model": "agent"}]
+    hosted = {"provider": "openrouter", "model": "anthropic/claude-opus-4.8"}
+    kept = _start(nc_main, tmp_path, {"fallback_providers": [ours[0], hosted, ours[1]],
+                                      "fallback_model": hosted})
+    assert kept["fallback_providers"] == ours, "a hand-written hosted fallback is dropped at a start"
+    assert kept["fallback_model"] is None

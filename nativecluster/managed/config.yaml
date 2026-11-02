@@ -13,9 +13,13 @@
 #    is the person's own setting, model.default, which nc_main.py sets at
 #    each start to the group's best for the task until they pick another.
 #    The URL's name never resolves (.invalid) and has a dot, so Hermes never
-#    takes it for a local server to probe. model.context_length is set at
-#    each start from the host's windows (nc_main.py), in the person's own
-#    config.
+#    takes it for a local server to probe. model.context_length is the
+#    window the host names for the model picked, set at each start
+#    (nc_main.py) and by each pick, in the person's own config. The helper
+#    tasks' provider is fixed here; their models (first set by nc_main.py)
+#    and a chain of fallback models are the person's, among the group's
+#    models alone, the one provider Hermes's menus offer (nc_main.py drops
+#    a fallback of another provider's at each start).
 #
 # 2. Hermes reaches whatever server its tools call, on the internet or the
 #    office network (NativeCluster 0.3.7; Pablo, 2026-10-25: "any App
@@ -42,12 +46,10 @@ model_overrides:
     assist: {supports_tools: false, supports_vision: false, supports_reasoning: false}
 
 auxiliary:
-  compression: {provider: nativecluster, model: agent, api_mode: chat_completions}
-  approval: {provider: nativecluster, model: assist, api_mode: chat_completions}
-  title_generation: {provider: nativecluster, model: assist, api_mode: chat_completions}
-  vision: {provider: nativecluster, model: agent, api_mode: chat_completions}
-
-fallback_providers: []
+  compression: {provider: nativecluster, api_mode: chat_completions}
+  approval: {provider: nativecluster, api_mode: chat_completions}
+  title_generation: {provider: nativecluster, api_mode: chat_completions}
+  vision: {provider: nativecluster, api_mode: chat_completions}
 
 # Scheduled jobs run on NativeCluster's clock, on the group's always-on main
 # (plugins/cron_providers/nativecluster), never a timer of this process's.

@@ -1,12 +1,14 @@
 import type { ModelOptionProvider } from '@hermes/shared'
 import { useEffect, useRef, useState } from 'react'
 
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useI18n } from '@/i18n'
 import { Plus, X } from '@/lib/icons'
 import { isSubmitEnter } from '@/lib/ime'
+import { nativeClusterModelParts, onNativeCluster } from '@/lib/native-cluster'
 import { cn } from '@/lib/utils'
 import { addCustomModel, customModelSlug } from '@/store/custom-models'
 
@@ -130,6 +132,11 @@ export function ModelSelect({
     )
   }
 
+  // NativeCluster: the group's models alone, by name as the composer's model
+  // menu shows them, and no typed id (a model the cluster does not list
+  // reaches none: an admin adds models in NativeCluster).
+  const nativeCluster = onNativeCluster()
+
   return (
     <Select
       onValueChange={next => {
@@ -149,17 +156,36 @@ export function ModelSelect({
       <SelectContent>
         {withActive(models, value).map(model => (
           <SelectItem key={model} value={toItemValue(model)}>
-            {model}
+            {nativeCluster ? <NativeClusterModelLabel model={model} /> : model}
           </SelectItem>
         ))}
-        <SelectSeparator />
-        <SelectItem className="text-muted-foreground" value={CUSTOM_ITEM}>
-          <span className="inline-flex items-center gap-1.5">
-            <Plus className="size-3" />
-            {m.customModel}
-          </span>
-        </SelectItem>
+        {!nativeCluster && (
+          <>
+            <SelectSeparator />
+            <SelectItem className="text-muted-foreground" value={CUSTOM_ITEM}>
+              <span className="inline-flex items-center gap-1.5">
+                <Plus className="size-3" />
+                {m.customModel}
+              </span>
+            </SelectItem>
+          </>
+        )}
       </SelectContent>
     </Select>
+  )
+}
+
+function NativeClusterModelLabel({ model }: { model: string }) {
+  const { name, tag } = nativeClusterModelParts(model)
+
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      <span className="truncate">{name}</span>
+      {tag ? (
+        <Badge className="shrink-0 uppercase tracking-wide" size="xs" variant="muted">
+          {tag}
+        </Badge>
+      ) : null}
+    </span>
   )
 }

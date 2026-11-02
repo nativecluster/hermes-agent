@@ -3,6 +3,7 @@ import { useCallback, useMemo } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n'
+import { nativeClusterModelName, onNativeCluster } from '@/lib/native-cluster'
 import type { AuxiliaryTaskAssignment, ModelAssignmentRequest } from '@/types/hermes'
 
 import { useDeepLinkHighlight } from './use-deep-link-highlight'
@@ -105,10 +106,19 @@ export function AuxTaskRouteSummary({
 
   const autoLine = inheritLabel ? `${m.inheritsFrom(inheritLabel)} · ${effectiveRoute}` : m.autoUseMain
 
+  // NativeCluster: its one provider, and its models by name (the composer's);
+  // its address is the package's own, which nothing reaches.
+  const route = (assignment: AuxiliaryTaskAssignment) =>
+    onNativeCluster()
+      ? `NativeCluster · ${assignment.model ? nativeClusterModelName(assignment.model) : m.autoUseMain}`
+      : `${assignment.provider} · ${assignment.model || m.providerDefault}`
+
   return (
     <span className="font-mono text-[0.68rem]">
-      {isAuto ? autoLine : `${current.provider} · ${current.model || m.providerDefault}`}
-      {!isAuto && current.base_url && <span className="text-muted-foreground"> · {current.base_url}</span>}
+      {isAuto ? autoLine : route(current)}
+      {!isAuto && current.base_url && !onNativeCluster() && (
+        <span className="text-muted-foreground"> · {current.base_url}</span>
+      )}
       {effort && (
         <span className="text-muted-foreground">
           {' · '}

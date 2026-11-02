@@ -1,6 +1,7 @@
 import type { ModelOptionProvider } from '@hermes/shared'
 import { atom } from 'nanostores'
 
+import { onNativeCluster } from '@/lib/native-cluster'
 import { persistString, storedString } from '@/lib/storage'
 import { normalize } from '@/lib/text'
 
@@ -98,7 +99,9 @@ export function withCustomModels(
   providers: readonly ModelOptionProvider[],
   customs: readonly CustomModel[]
 ): readonly ModelOptionProvider[] {
-  if (customs.length === 0) {
+  // NativeCluster: the cluster lists the models a person may pick; an id typed
+  // in before (or in another Hermes) is none of them.
+  if (customs.length === 0 || onNativeCluster()) {
     return providers
   }
 

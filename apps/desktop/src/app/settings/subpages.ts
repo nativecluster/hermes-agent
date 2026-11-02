@@ -29,6 +29,7 @@ import {
   Volume2,
   Wrench
 } from '@/lib/icons'
+import { onNativeCluster } from '@/lib/native-cluster'
 
 import { APPEARANCE_SUBPAGES } from './appearance-subpages'
 import { CONFIG_SUBPAGES, configSubpageForField } from './config-subpages'
@@ -96,6 +97,12 @@ export function settingsSubpageIcon(page: SettingsSubpage, fallback: IconCompone
 export function settingsSubpages(view: SettingsView): readonly SettingsSubpage[] {
   if (view === 'config:appearance') {
     return APPEARANCE_SUBPAGES
+  }
+
+  if (view === 'config:model' && onNativeCluster()) {
+    // NativeCluster: Mixture of Agents' presets name hosted providers, and its
+    // menus offer the group's models alone, no Mixture of Agents to run them.
+    return CONFIG_SUBPAGES.model.filter(page => page.id !== 'moa')
   }
 
   if (view.startsWith('config:')) {

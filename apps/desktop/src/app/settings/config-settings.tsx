@@ -11,6 +11,7 @@ import { getElevenLabsVoices, getHermesConfigSchema, saveHermesConfig } from '@/
 import { useI18n } from '@/i18n'
 import { triggerHaptic } from '@/lib/haptics'
 import { isSubmitEnter } from '@/lib/ime'
+import { onNativeCluster } from '@/lib/native-cluster'
 import { confirm } from '@/store/confirm'
 import { $activeConnectionId } from '@/store/connections'
 import {
@@ -176,6 +177,23 @@ function ConfigSettingsInner({
       savedDiscoverySignatureRef.current = repoDiscoveryPolicySignature(repoDiscoveryPolicyFromConfig(loadedConfig))
       setConfig(loadedConfig)
     }
+  }, [loadedConfig])
+
+  // NativeCluster: a main model applied on this page gives the agent that
+  // model's window (hermes_cli/nativecluster_models.py), saved beside it; the
+  // window field takes it from the refetched record, as the page opened afresh
+  // would, unless the person is changing it here.
+  // eslint-disable-next-line no-restricted-syntax -- legitimate non-atom ref write (see eslint rule comment)
+  useEffect(() => {
+    const before = configBaselineRef.current?.model_context_length
+    const length = loadedConfig?.model_context_length
+
+    if (!onNativeCluster() || !configBaselineRef.current || length === undefined || length === before) {
+      return
+    }
+
+    configBaselineRef.current = { ...configBaselineRef.current, model_context_length: length }
+    setConfig(prev => (prev && prev.model_context_length === before ? { ...prev, model_context_length: length } : prev))
   }, [loadedConfig])
 
   // A profile switch invalidates (but doesn't clear) the shared config query, so
