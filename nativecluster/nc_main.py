@@ -617,7 +617,7 @@ class Front:
 # A scheduled job's firing is answered "running" and renewed while it runs.
 JOB_LEASE_SECS = 600
 JOB = re.compile(r"job:([0-9a-f]{1,64})")
-HANDOVER_ROW = "job:handover"  # plugins/cron_providers/nativecluster's HANDOVER_ROW
+HANDOVER_ROW = "job:0"  # plugins/cron_providers/nativecluster's HANDOVER_ROW
 _jobs_lock = threading.Lock()
 _jobs_running = set()  # firings this process is working on
 
@@ -816,7 +816,20 @@ def main():
             _messaging(person)
     except Exception as e:  # noqa: BLE001 — Hermes serves without it
         print("hermes: the messaging schedule: %s" % e, file=sys.stderr)
+    _preload_jobs()
     _serve(launched, token, person, page)
+
+
+def _preload_jobs():
+    """Hermes's job modules, imported on this thread before the socket
+    answers. A hand-over or a wake can be what starts this process, and is
+    answered on a worker thread while the gateway's own start imports the
+    same modules: two threads importing cron at once deadlock
+    (_DeadlockError on cron.scheduler, found live 2026-11-04, the first
+    hand-over to a main whose Hermes it had just started)."""
+    import cron.jobs  # noqa: F401
+    import cron.scheduler_provider  # noqa: F401
+    import plugins.cron_providers.nativecluster  # noqa: F401
 
 
 def _serve(launched, token, person, page):

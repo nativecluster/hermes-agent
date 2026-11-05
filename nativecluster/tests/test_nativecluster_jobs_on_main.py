@@ -14,6 +14,7 @@ answer_hand, as NativeCluster's host would.
 """
 
 import contextlib
+import os
 import sys
 import types
 from pathlib import Path
@@ -212,7 +213,7 @@ def test_a_job_made_away_waits_and_is_handed_over_when_the_main_answers(world):
     assert "when this computer is back in reach" in job["nc_note"]
     # Not on the laptop's clock as a job, and never run here; a hand-over
     # schedule wakes Hermes to try again.
-    assert world.laptop_host.rows == {"job:handover": {"every": world.mod.HANDOVER_EVERY}}
+    assert world.laptop_host.rows == {world.mod.HANDOVER_ROW: {"every": world.mod.HANDOVER_EVERY}}
     with world.on("laptop"):
         assert world.laptop.claim_fire(jid) is None
     assert world.main_jobs() == {}
@@ -404,3 +405,38 @@ def test_a_cluster_without_hermes_on_its_main_keeps_the_jobs_here(world):
     assert world.laptop_host.rows == {"job:" + job["id"]: {"cron": "0 9 * * *"}}
     assert world.laptop_jobs()[job["id"]].get("nc_place") in (None, "here")
     assert world.main_jobs() == {}
+
+
+def test_the_hand_over_retry_schedule_has_an_id_the_host_takes():
+    """NativeCluster's table takes a schedule's id only as its trigger, a
+    colon and a key of lowercase hex or digits (host/triggers table.go);
+    "job:handover" was refused with 400, so a waiting job's retry never
+    armed (found live 2026-11-04). The id is no job's, and nc_main wakes on
+    it as the hand-over, not as a job."""
+    import re
+
+    from plugins.cron_providers import nativecluster as mod
+
+    trigger, key = mod.HANDOVER_ROW.split(":", 1)
+    assert trigger == mod.TRIGGER and re.fullmatch(r"[0-9a-f-]{1,64}", key)
+    assert not mod._JOB_ID.fullmatch(key) or len(key) != 12
+    src = open(os.path.join(os.path.dirname(__file__), "..", "nc_main.py"), encoding="utf-8").read()
+    assert 'HANDOVER_ROW = "%s"' % mod.HANDOVER_ROW in src
+    wake = src[src.index("def on_wake("):]
+    assert wake.index("HANDOVER_ROW") < wake.index("JOB.fullmatch")
+
+
+def test_the_job_modules_load_before_the_socket_answers():
+    """A hand-over that starts Hermes on the main is answered on a worker
+    thread while the gateway starts: cron must be imported before the
+    socket answers, or the two imports deadlock (_DeadlockError, found live
+    2026-11-04)."""
+    import ast
+
+    src = open(os.path.join(os.path.dirname(__file__), "..", "nc_main.py"), encoding="utf-8").read()
+    main = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "main")
+    calls = [n.func.id for n in ast.walk(main) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
+    assert "_preload_jobs" in calls and calls.index("_preload_jobs") < calls.index("_serve")
+    pre = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "_preload_jobs")
+    names = {a.name for n in ast.walk(pre) if isinstance(n, ast.Import) for a in n.names}
+    assert {"cron.jobs", "cron.scheduler_provider", "plugins.cron_providers.nativecluster"} <= names

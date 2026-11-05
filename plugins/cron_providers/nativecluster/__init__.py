@@ -206,7 +206,11 @@ _NO_MAIN_AGAIN = 600.0
 # The schedule that wakes Hermes here while a job waits for the main, so it
 # is handed over even with Hermes at rest; not a job's (no hex id), so
 # nativecluster/nc_main.py's on_wake only reconciles for it.
-HANDOVER_ROW = "%s:handover" % TRIGGER
+# Its key is "0", the host's rule for a schedule's key (lowercase hex or
+# digits, ^[0-9a-f-]{1,64}$: NativeCluster's host/triggers table.go), and no
+# job's id (twelve hex digits); "handover" was refused (400), found live
+# 2026-11-04.
+HANDOVER_ROW = "%s:0" % TRIGGER
 HANDOVER_EVERY = 600
 # Keep refreshing what the main says while Hermes runs here.
 REFRESH_EVERY = 300.0
