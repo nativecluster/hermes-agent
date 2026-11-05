@@ -389,3 +389,18 @@ def test_only_the_host_or_this_person_hands_a_job_to_this_hermes(monkeypatch):
     assert hand(host, b"x" * (nc_main.HAND_MAX + 1))[0] == 413
     assert hand(host, b"not json")[0] == 400
     assert answered == [(PERSON, {"op": "list"}), (PERSON, {"op": "list"})]
+
+def test_a_cluster_without_hermes_on_its_main_keeps_the_jobs_here(world):
+    """The main answers 503 app_not_here when its cluster has no Hermes: the
+    laptop runs its jobs itself, as with no main, never "Waiting" for ever."""
+    class NotHere(Exception):
+        pass
+
+    def refuse(payload):
+        raise NotHere("NativeCluster's host: POST /host/v1/main/hand: 503 " + '{"code":"app_not_here","words":"This app is not on the main computer."}')
+
+    world.laptop_host.hand_to_main = refuse
+    job = world.make(prompt="p", schedule="0 9 * * *")
+    assert world.laptop_host.rows == {"job:" + job["id"]: {"cron": "0 9 * * *"}}
+    assert world.laptop_jobs()[job["id"]].get("nc_place") in (None, "here")
+    assert world.main_jobs() == {}

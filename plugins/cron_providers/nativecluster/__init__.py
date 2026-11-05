@@ -318,9 +318,12 @@ def _kit_errors() -> Tuple[tuple, tuple]:
 
 def _unsupported(err: Exception) -> bool:
     """A refusal that means the hand-over cannot be had here at all: a host
-    or main from before it, or a main without Hermes."""
+    or main from before it, or a main without Hermes (app_not_on_main from
+    a main that runs no Hermes, app_not_here from a main whose cluster has
+    none): the jobs stay this computer's, and the main is asked again later,
+    never retried as if it were out of reach."""
     text = str(err)
-    return any(w in text for w in ("404", "app_not_on_main", "no_main", "not found", "unknown op"))
+    return any(w in text for w in ("404", "app_not_on_main", "app_not_here", "no_main", "not found", "unknown op"))
 
 
 def _store_jobs(apply) -> None:
