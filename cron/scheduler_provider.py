@@ -12,7 +12,7 @@ import threading
 import time
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -240,6 +240,15 @@ class CronScheduler(ABC):
         """Converge the external registry toward jobs.json (desired state). Built-in: no-op."""
         return
 
+    def check_new_job(self, fields: dict[str, Any]) -> Optional[str]:
+        """Words refusing a job before it is saved (create's fields), or None. Built-in: None."""
+        return None
+
+    def runs_elsewhere(self, job: dict[str, Any]) -> bool:
+        """Whether job runs on another machine, so this one's misfire catch-up leaves it alone.
+        Built-in: False."""
+        return False
+
 
 def provider_supports_force_fire(provider: Any) -> bool:
     """Return whether a provider can safely receive ``fire_due(force=...)`` (signature-detected)."""
@@ -329,6 +338,9 @@ def fire_overdue_jobs(
     for job in load_jobs():
         if not is_job_runnable(job):
             continue
+        with contextlib.suppress(Exception):
+            if provider.runs_elsewhere(job):
+                continue
         next_run_at = job.get("next_run_at")
         if not next_run_at:
             continue

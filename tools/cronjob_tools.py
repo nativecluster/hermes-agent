@@ -705,7 +705,7 @@ def _action_create(a: dict[str, Any]) -> str:
         return tool_error(_partial.pop("error"), success=False, **_partial)
     _create_message = " ".join(filter(None, (f"Cron job '{job['name']}' created.",
         "Created PAUSED — resume to schedule, or explicitly run now." if not job.get("enabled", True) else None,
-        _local_delivery_notice(job, deliver))))
+        _local_delivery_notice(job, deliver), job.get("nc_note"))))
     # The builtin ticker lives in the gateway process: with no gateway running the job is stored
     # but never fires — tell the model (the CLI already warns).
     _result = {

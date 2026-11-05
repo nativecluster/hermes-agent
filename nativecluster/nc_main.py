@@ -74,6 +74,10 @@ TURN_PATH = "/nc/turn"
 # in a terminal of this process's own, which NativeCluster's sandbox allows
 # only to an app the group let in with the terminal item (nc-app.json).
 TERMINAL_PATH = "/nc/terminal"
+# A job handed to this computer as the main by its person's own computer
+# (NativeCluster's host, POST /nc/v1/hand; docs/plans/jobs-on-the-main.md).
+HAND_PATH = "/nc/v1/hand"
+HAND_MAX = 256 * 1024
 CONVERSATION_ID = re.compile(r"[A-Za-z0-9_.:-]{1,80}")
 LOOPBACK = b"127.0.0.1"
 
@@ -493,6 +497,8 @@ class Front:
         kind = scope["type"]
         if kind not in ("http", "websocket"):
             return await self.app(scope, receive, send)
+        if kind == "http" and scope.get("path") == HAND_PATH and scope.get("method") == "POST":
+            return await self._hand(scope, receive, send)
         if not self.person or nc.person_of(scope) != self.person:
             return await self._refuse(scope, send, "This Hermes is another person's.")
         origin = _header(scope, b"origin")
@@ -573,6 +579,34 @@ class Front:
             (b"content-type", b"text/html; charset=utf-8"), (b"cache-control", b"no-store")]})
         await send({"type": "http.response.body", "body": body})
 
+    async def _hand(self, scope, receive, send):
+        """A job handed to this Hermes, as the main, by its person's own
+        computer: only from the host (its own ticket) or for this process's
+        person; the body at most HAND_MAX; answered as JSON."""
+        t = nc.ticket_of(scope)
+        if not self.person or t is None or not (getattr(t, "host", False) or t.person == self.person):
+            return await self._refuse(scope, send, "This Hermes is another person's.")
+        body, more = b"", True
+        while more:
+            msg = await receive()
+            body += msg.get("body", b"")
+            more = msg.get("more_body", False)
+            if len(body) > HAND_MAX:
+                return await self._json(send, 413, {"ok": False, "error": "A hand-over is at most 256 KiB."})
+        try:
+            payload = json.loads(body or b"{}")
+        except ValueError:
+            return await self._json(send, 400, {"ok": False, "error": "A hand-over is JSON."})
+        import asyncio
+
+        out = await asyncio.get_running_loop().run_in_executor(None, answer_hand, self.person, payload)
+        return await self._json(send, 200, out)
+
+    async def _json(self, send, status, out):
+        await send({"type": "http.response.start", "status": status,
+                    "headers": [(b"content-type", b"application/json"), (b"cache-control", b"no-store")]})
+        await send({"type": "http.response.body", "body": json.dumps(out).encode("utf-8")})
+
     async def _refuse(self, scope, send, words):
         if scope["type"] == "websocket":
             return await send({"type": "websocket.close", "code": 1008})
@@ -583,6 +617,7 @@ class Front:
 # A scheduled job's firing is answered "running" and renewed while it runs.
 JOB_LEASE_SECS = 600
 JOB = re.compile(r"job:([0-9a-f]{1,64})")
+HANDOVER_ROW = "job:handover"  # plugins/cron_providers/nativecluster's HANDOVER_ROW
 _jobs_lock = threading.Lock()
 _jobs_running = set()  # firings this process is working on
 
@@ -596,6 +631,11 @@ def on_wake(f):
     if (f.trigger_id or "").startswith(MESSAGING + ":"):
         # The clock bringing Hermes back for its messaging: starting the
         # process was the work (main starts the gateway).
+        return nc.WakeAnswer(jobs=[], outcome="done")
+    if f.trigger_id == HANDOVER_ROW:
+        # A job waits for the main: starting the process (and its provider)
+        # was most of the work; hand it over now as well.
+        threading.Thread(target=_reconcile_jobs, name="nc-handover", daemon=True).start()
         return nc.WakeAnswer(jobs=[], outcome="done")
     m = JOB.fullmatch(f.trigger_id or "")
     if not m:
@@ -630,6 +670,57 @@ def on_wake(f):
 
     nc.run_firing(nc.host(), f, work, lease_secs=JOB_LEASE_SECS)
     return nc.WakeAnswer(jobs=[job_id], running=True, lease_secs=JOB_LEASE_SECS)
+
+
+def _default_scope():
+    """This person's default Hermes profile's job store."""
+    from hermes_cli.web_server_cron import _cron_profile_home, _cron_store_scope
+
+    _name, home = _cron_profile_home(None)
+    return _cron_store_scope(home)
+
+
+def _reconcile_jobs():
+    try:
+        from cron.scheduler_provider import resolve_cron_scheduler
+
+        with _default_scope():
+            resolve_cron_scheduler().reconcile()
+    except Exception as e:  # noqa: BLE001
+        print("hermes: handing jobs to the main: %s" % e, file=sys.stderr)
+
+
+def answer_hand(person, payload):
+    """A job handed to this main (Front._hand): list, put and remove are the
+    provider's (answer_hand), on this person's default profile, each change
+    armed on this main's clock; run starts the job now, as its person's
+    work, behind people."""
+    from cron.scheduler_provider import resolve_cron_scheduler
+    from plugins.cron_providers.nativecluster import _JOB_ID
+    from plugins.cron_providers.nativecluster import answer_hand as answer
+
+    if isinstance(payload, dict) and payload.get("op") == "run":
+        job_id = str(payload.get("id") or "")
+        if not _JOB_ID.fullmatch(job_id):
+            return {"ok": False, "error": "A job's id is hex digits."}
+
+        def run():
+            try:
+                from hermes_cli import embedded_gateway
+
+                adapters, loop = embedded_gateway.delivery()
+                with _default_scope(), nc.acting_for(nc.for_job(person)), nc.conversation("job:" + job_id):
+                    resolve_cron_scheduler().fire_due(job_id, adapters=adapters, loop=loop, manual=True)
+            except Exception as e:  # noqa: BLE001
+                print("hermes: running a handed job now: %s" % e, file=sys.stderr)
+
+        threading.Thread(target=run, name="nc-hand-run", daemon=True).start()
+        return {"ok": True}
+    try:
+        with _default_scope():
+            return answer(payload, jobs_changed=lambda: resolve_cron_scheduler().on_jobs_changed())
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": str(e)}
 
 
 # Hermes's messaging gateway (Telegram) runs in this process
