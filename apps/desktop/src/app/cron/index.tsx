@@ -879,7 +879,13 @@ function CronJobDetail({
             <h3 className="text-[0.95rem] font-semibold tracking-tight text-foreground">{jobTitle(job)}</h3>
             {scriptOnly && <PanelPill tone="muted">{c.scriptBadge}</PanelPill>}
             <PanelPill tone={STATE_TONE[state] ?? 'muted'}>{c.states[state] ?? state}</PanelPill>
-            {job.nc_place_words ? <PanelPill tone="muted">{job.nc_place_words}</PanelPill> : null}
+            {/* NativeCluster's words are a sentence ("On the office's main computer"): PanelPill
+                capitalizes each word, so they keep their own case. */}
+            {job.nc_place_words ? (
+              <PanelPill tone="muted">
+                <span className="normal-case">{job.nc_place_words}</span>
+              </PanelPill>
+            ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
             <PanelAction disabled={busy} icon={isPaused ? 'play' : 'debug-pause'} onClick={onPauseResume}>
