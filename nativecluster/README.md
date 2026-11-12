@@ -42,29 +42,53 @@ This folder:
   from it.
 - `tests/`: the NativeCluster parts' own tests (`python -m pytest
   nativecluster/tests` from the fork's root).
-- `build.sh`: assembles the package folder.
+- `build.sh`: assembles the package folder and signs every program in it
+  (`package_code.py` finds them and checks the signatures).
+- `notes.txt`: what is new in this release, for the Store (publish-app.sh's
+  notes file).
 - `dev/`: installing it into an `ncdev run` test host and talking to it.
 
 ## Building
 
-    # a standalone CPython 3.13 (python-build-standalone, install_only,
-    # checked against the release's SHA256SUMS), with Hermes's locked
-    # dependencies installed into it:
+    # a standalone CPython 3.14 (python-build-standalone, install_only, the
+    # version pm/lock.json pins, checked against the release's SHA256SUMS),
+    # with Hermes's locked dependencies installed into it:
     uv export --frozen --no-dev --extra web --extra mcp --extra messaging --extra google \
         --no-emit-project --format requirements-txt -o req.txt
     <python>/bin/python3 -m pip install --require-hashes --no-deps --only-binary=:all: -r req.txt
     nativecluster/build.sh <out> <python> <nativecluster>/sdk/python/nativecluster
 
-For a release, the package's program, the `hermes` script, carries the
-Developer ID signature, the one file the host checks (`codesign --verify
---strict` against the team's requirement, at install and every start):
-sign it last, after anything else touches the folder, zip with `ditto -c -k
---keepParent` (a script's signature rides in its extended attributes, which
-ditto keeps and the host's `ditto -x -k` restores), and never `xattr -c`
-the package afterwards. Unsigned, NativeCluster's Get refuses it ("code
-object is not signed at all"); a Developer ID signature survives the round
-trip (tried 2026-10-24). The Store's listing is `store.json` with
-`store-icon.png` (`APP_STORE=store.json scripts/publish-app.sh`).
+`build.sh` signs the package with our Developer ID (team RM68U4477F, from
+this Mac's keychain; `HERMES_SIGN_IDENTITY` names another of the team's
+identities), and a build that cannot sign fails. From NativeCluster 0.4.17
+the Store publishes a package only once Apple's notary service calls it
+Accepted (NativeCluster's register, NC-121), and Apple asks every Mach-O
+file in it for a Developer ID signature with the hardened runtime and a
+secure timestamp: Hermes 0.22.8, whose Python was signed ad hoc, was
+Invalid. So the build signs each one (the Python, its libraries and every
+extension module, libraries first, the programs last), keeps a universal
+file's Apple silicon code alone (NativeCluster runs on Apple silicon, and
+the package's Python is arm64 alone), and fails unless all of them pass
+(`package_code.py check`). No entitlement is given: the hardened runtime's
+library validation stays on, so the package's Python loads only libraries
+signed by Apple or by our team. Every library the package carries is; a
+compiled package someone installs later with that Python (into `~/.local` from execute_code, or a
+venv made from it) does not load there, which Hermes's own hint for a
+missing module already steers away from (run such code with the terminal's
+Python). The JIT stays off (Python's default; it would need allow-jit).
+
+The package's program, the `hermes` script, is the one file the host
+checks (`codesign --verify --strict` against the team's requirement, at
+install and every start): the build signs it last. Zip the folder with
+`ditto -c -k --keepParent` (a script's signature rides in its extended
+attributes, which ditto keeps and the host's `ditto -x -k` restores), and
+never `xattr -c` the package afterwards. Unsigned, NativeCluster's Get
+refuses it ("code object is not signed at all"); a Developer ID signature
+survives the round trip (tried 2026-10-24). Before publishing, NativeCluster's
+`make notary-check NOTARY_FILE=<the zip>` sends it to Apple's notary service
+(publish-app.sh does so again). The Store's listing is `store.json` with
+`store-icon.png` (`APP_STORE=store.json scripts/publish-app.sh`), and the
+release's notes `notes.txt`.
 
 `ncdev check` does not pass yet: its scan reads Hermes's own source, which
 names hosted models' clients, cloud hosts and local model runtimes that the
