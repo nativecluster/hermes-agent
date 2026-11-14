@@ -863,6 +863,9 @@ class AuthorityConnection:
             live = self.authority.sessions.get(session_id)
             if live is not None and subscription in live.subscribers:
                 await self.authority.detach(self.actor, subscription)
+        # NativeCluster: the window's own work stops once no window watches it (gateway/nativecluster_close.py).
+        from gateway.nativecluster_close import stop_unwatched_later
+        stop_unwatched_later(self, list(self.subscriptions))
         from gateway.session_local_migration import unbind_native_transport
         unbind_native_transport(self.authority, self.actor)
         self.subscriptions.clear()
