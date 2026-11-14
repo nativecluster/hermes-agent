@@ -108,19 +108,56 @@ def _start(nc_main, tmp_path, config):
     return yaml.safe_load((tmp_path / "config.yaml").read_text())
 
 
+def _picked(config, model):
+    """*config* after its person picked *model* (what each of Hermes's ways to pick writes)."""
+    return {**config, "model": {**config["model"], "default": model, "nativecluster_pick": model}}
+
+
 def test_hermes_starts_on_the_groups_best_until_its_person_picks(monkeypatch, tmp_path):
     nc_main = _nc_main(monkeypatch, ANSWER)
     first = _start(nc_main, tmp_path, None)
     assert first["model"]["default"] == "agent/gemma4:31b"
     assert first["model"]["context_length"] == 262144, "the best's window, as the host names it"
 
-    picked = _start(nc_main, tmp_path, {**first, "model": {**first["model"], "default": "agent/qwen3.8:27b"}})
+    picked = _start(nc_main, tmp_path, _picked(first, "agent/qwen3.8:27b"))
     assert picked["model"]["default"] == "agent/qwen3.8:27b", "a pick the group offers is kept"
     assert picked["model"]["context_length"] == 131072, "the window follows the pick"
 
     for before in ("agent/gone:7b", "agent", "nous/hermes-4-405b"):
-        again = _start(nc_main, tmp_path, {**first, "model": {**first["model"], "default": before}})
+        again = _start(nc_main, tmp_path, _picked(first, before))
         assert again["model"]["default"] == "agent/gemma4:31b", before
+        assert "nativecluster_pick" not in again["model"], before
+
+
+def test_with_no_pick_hermes_follows_the_groups_best_as_it_changes(monkeypatch, tmp_path):
+    # Pablo, 2026-11-13: "it also doesn't seem to remember our default model". Before 0.22.10 the
+    # best a first start wrote (gemma4:12b-vision on a member's MacBook) was kept as if picked.
+    nc_main = _nc_main(monkeypatch, ANSWER)
+    first = _start(nc_main, tmp_path, {"model": {"default": "agent/qwen3.8:27b", "context_length": 131072}})
+    assert first["model"]["default"] == "agent/gemma4:31b", "a default nobody picked is the group's best"
+    better = {**ANSWER, "models": ["qwen3.8:27b", "gemma4:31b"]}
+    nc_main = _nc_main(monkeypatch, better)
+    again = _start(nc_main, tmp_path, None)
+    assert again["model"]["default"] == "agent/qwen3.8:27b" and again["model"]["context_length"] == 131072
+
+
+def test_a_pick_saved_by_hermes_survives_a_restart_while_the_best_changes(monkeypatch, tmp_path):
+    nc_main = _nc_main(monkeypatch, ANSWER)
+    monkeypatch.setenv("NC_HERMES", "1")
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    _start(nc_main, tmp_path, None)
+    from hermes_cli import nativecluster_models as ncm
+    from hermes_cli.model_switch import ModelSwitchResult, persist_model_selection
+
+    # The composer's model menu and Settings → Model save a pick through this one shape.
+    persist_model_selection(ModelSwitchResult(success=True, new_model="agent/qwen3.8:27b",
+                                              target_provider=ncm.PROVIDER, base_url=ncm.BASE_URL,
+                                              api_mode="chat_completions"), tmp_path / "config.yaml")
+    nc_main = _nc_main(monkeypatch, {**ANSWER, "models": ["gemma4:12b-vision", "qwen3.8:27b", "gemma4:31b"],
+                                     "windows": {**ANSWER["windows"], "gemma4:12b-vision": 65536}})
+    restarted = _start(nc_main, tmp_path, None)
+    assert restarted["model"]["default"] == "agent/qwen3.8:27b", "the pick stays the person's"
+    assert restarted["model"]["context_length"] == 131072
 
 
 def test_a_kit_that_calls_no_pick_offers_none(monkeypatch, tmp_path):
@@ -135,8 +172,10 @@ def test_a_kit_that_calls_no_pick_offers_none(monkeypatch, tmp_path):
 
 def test_a_pick_is_kept_while_the_host_names_no_model(monkeypatch, tmp_path):
     nc_main = _nc_main(monkeypatch, {"task": "agent", "models": [], "to_get": []})
-    kept = _start(nc_main, tmp_path, {"model": {"default": "agent/qwen3.8:27b"}})
+    kept = _start(nc_main, tmp_path, {"model": {"default": "agent/qwen3.8:27b", "nativecluster_pick": "agent/qwen3.8:27b"}})
     assert kept["model"]["default"] == "agent/qwen3.8:27b"
+    assert _start(nc_main, tmp_path, {"model": {"default": "agent/gemma4:31b"}})["model"]["default"] == "agent/gemma4:31b", \
+        "and the last best, away from the office"
     assert _start(nc_main, tmp_path, {"model": {}})["model"]["default"] == "agent"
 
 

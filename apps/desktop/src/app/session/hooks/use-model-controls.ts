@@ -13,6 +13,7 @@ import {
   modelOptionsQueryKey,
   requestModelOptions
 } from '@/lib/model-options'
+import { keepPickOnNativeCluster } from '@/store/native-cluster-pick'
 import { notify, notifyError } from '@/store/notifications'
 import { $activeGatewayProfile } from '@/store/profile'
 import {
@@ -315,12 +316,25 @@ export function useModelControls({
         cacheSelection(snapshot.provider, snapshot.model)
       }
 
+      // NativeCluster: an applied pick is the person's model, saved as Settings → Model saves it
+      // (store/native-cluster-pick.ts); new chats then follow it as the default, never a pick the
+      // window holds (whose provider a live session's runtime class overwrites).
+      const keepPick = () => {
+        if (touchesPrimary) {
+          void keepPickOnNativeCluster(selection.provider, selection.model).then(
+            saved => saved && applySavedMainModel(selection.provider, selection.model)
+          )
+        }
+      }
+
       paintSelection()
       cacheSelection(selection.provider, selection.model)
 
       // No live session yet: the pick is pure UI state. session.create reads
       // $currentModel/$currentProvider and applies it as that session's override.
       if (!liveSessionId) {
+        keepPick()
+
         return true
       }
 
@@ -449,6 +463,7 @@ export function useModelControls({
 
         settleModelPick(liveSessionId, pickToken, true)
         finishSwitch(result)
+        keepPick()
 
         return true
       } catch (err) {
@@ -459,6 +474,7 @@ export function useModelControls({
         // path — they answer `deferred`.
         if (isBusySessionModelSwitch(err)) {
           settleModelPick(liveSessionId, pickToken, true)
+          keepPick()
 
           return true
         }
@@ -481,7 +497,16 @@ export function useModelControls({
         return false
       }
     },
-    [cacheOwnerConnectionId, cacheProfile, copy, queryClient, requestGateway, t, updateModelOptionsCache]
+    [
+      applySavedMainModel,
+      cacheOwnerConnectionId,
+      cacheProfile,
+      copy,
+      queryClient,
+      requestGateway,
+      t,
+      updateModelOptionsCache
+    ]
   )
 
   return { applySavedMainModel, followDefaultModel, refreshCurrentModel, selectModel }

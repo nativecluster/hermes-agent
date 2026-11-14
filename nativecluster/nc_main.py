@@ -228,9 +228,14 @@ def _person_config(home):
     if not isinstance(config.get("model"), dict):
         config["model"] = {}
     model = config["model"]
-    agent = _agent_model(model.get("default"), offered)
+    picked = model.get(ncm.PICK_KEY)
+    agent = _agent_model(model.get("default") if model.get("default") == picked else None, offered, model.get("default"))
     if agent != model.get("default"):
         model["default"] = agent
+        changed = True
+    if ncm.PICK_KEY in model and picked != agent:
+        # Not the person's pick (any more): the group's best, followed at each start.
+        del model[ncm.PICK_KEY]
         changed = True
     for key in ("fallback_providers", "fallback_model"):
         # A fallback is one of the group's models, as Settings → Model offers
@@ -264,23 +269,29 @@ def _person_config(home):
     os.replace(tmp, path)
 
 
-def _agent_model(saved, offered):
-    """The agent's model at a start: the person's pick while the group
-    offers it, else the group's best (the task alone when the host names
-    none). A pick is kept while the host names no model at all (it cannot
-    be asked, or this computer is away from the office): it is the
-    person's, and the kit calls the best in its place meanwhile."""
+def _agent_model(picked, offered, current=None):
+    """The agent's model at a start: the person's pick (model.default while
+    model.nativecluster_pick names it, hermes_cli/nativecluster_models.py)
+    while the group offers it, else the group's best, the first the host
+    names, so a person who never picked follows the cluster's default as it
+    changes (Pablo, 2026-11-13: "it also doesn't seem to remember our
+    default model": before 0.22.10 the best a first start wrote was kept as
+    if picked). A pick is kept while the host names no model at all (it
+    cannot be asked, or this computer is away from the office): it is the
+    person's, and the kit calls the best in its place meanwhile; so is the
+    last best (current), and the task alone when there is none."""
     from hermes_cli import nativecluster_models as ncm
 
     task = ncm.TASK
     if not ncm.picks_supported():
         return task  # a kit that calls no pick: the task alone, NativeCluster's best
-    if isinstance(saved, str) and saved.startswith(task + "/"):
-        if not offered or saved[len(task) + 1:] in offered:
-            return saved
-    elif isinstance(saved, str) and saved and saved != task:
-        saved = None  # a model of some other provider's: never this package's
-    return ncm.pick(offered[0]) if offered else (saved or task)
+    if isinstance(picked, str) and picked.startswith(task + "/"):
+        if not offered or picked[len(task) + 1:] in offered:
+            return picked
+    if offered:
+        return ncm.pick(offered[0])
+    # A model of some other provider's is never this package's.
+    return current if isinstance(current, str) and current.startswith(task + "/") else task
 
 
 async def _conversation_of(receive):
