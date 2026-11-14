@@ -184,6 +184,11 @@ FIRST_SETTINGS = (
     (("auxiliary", "vision", "model"), "agent"),
     (("auxiliary", "compression", "model"), "agent"),
     (("auxiliary", "approval", "model"), "assist"),
+    # A command's risk is judged by a call that waits in NativeCluster's line
+    # like any other: Hermes's 30 s gave up while the group's Macs were busy
+    # (six times on 2026-11-13), and the command then waited for its person
+    # and was refused. Five minutes, the person's to change.
+    (("auxiliary", "approval", "timeout"), 300),
     (("auxiliary", "title_generation", "model"), "assist"),
     (("code_execution", "mode"), "strict"),
 )
@@ -777,11 +782,14 @@ def _messaging(person):
     embedded_gateway.set_scope(lambda: nc.acting_for(nc.for_job(person)), on_start=keep_schedule,
                                per_message=(lambda say: away(say)) if away else None)
     if not embedded_gateway.connected():
+        # Only one the host lists as the person's: it refuses removing a row
+        # it does not hold for them (404, not_its_persons, an audited refusal
+        # at every start of a Hermes that never kept one, 2026-11-09 to 11-13).
         try:
-            host.remove_schedule(messaging_id(person))
+            if any(str(row.get("ID") or row.get("id") or "") == messaging_id(person) for row in host.schedules(person) or []):
+                host.remove_schedule(messaging_id(person))
         except Exception as e:  # noqa: BLE001
-            if "404" not in str(e):  # none was kept
-                print("hermes: the messaging schedule: %s" % e, file=sys.stderr)
+            print("hermes: the messaging schedule: %s" % e, file=sys.stderr)
 
 
 def main():
