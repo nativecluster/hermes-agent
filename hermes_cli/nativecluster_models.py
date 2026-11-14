@@ -40,6 +40,23 @@ PROVIDER_NAMES = ("", "nativecluster", PROVIDER, "custom")
 # The names the row also answers to in Hermes's settings pages (lib/model-options.ts's
 # catalogProviderMatches): the package's settings' key and a 0.21 config's provider.
 ALIASES = ("nativecluster", "custom")
+# The package's settings' key for the group's provider (managed/config.yaml's providers.nativecluster).
+KEY = "nativecluster"
+# Every spelling Hermes produces for the group's provider: the package's key, the menu's id,
+# and bare ``custom``, the class Hermes's runtime resolves a named entry to (agent.provider).
+# The gateway reports that class as a session's provider, the window's composer keeps it, and
+# a new session after a person's pick named it: the gateway took it for another provider,
+# dropped the endpoint, key and window, and the session failed before any call ("The AI service
+# rejected your sign-in", Hermes 0.22.9 on a member's MacBook, 2026-11-13). The same class read
+# no providers.nativecluster setting, so a call waiting in the line was killed as a stalled
+# stream at 180 s, never the package's 86,400. On NativeCluster there is no other provider:
+# the kit's transport sends every call to the host, whatever a route names.
+SPELLINGS = (KEY, PROVIDER, "custom")
+# model.<this> names the model a person picked (Settings → Model, the composer's model menu,
+# the guided setup): model.default is theirs while the two agree. Anything else in
+# model.default (nc_main.py's own start value, a hand's edit, an earlier version's) is the
+# group's best, which nc_main.py follows at each start.
+PICK_KEY = "nativecluster_pick"
 LABEL = "NativeCluster"
 # Hermes needs a window of at least this many tokens (nc_main.py).
 WINDOW_MIN = 64000
@@ -103,6 +120,12 @@ def is_ours(provider: str = "", base_url: str = "") -> bool:
     key or its menu id, or its address."""
     named = (provider or "").strip().lower() in ("nativecluster", PROVIDER)
     return named or (base_url or "").strip().rstrip("/") == BASE_URL
+
+
+def names_ours(provider: object) -> bool:
+    """On NativeCluster, whether a provider name is one of SPELLINGS: the group's own route,
+    never a route change. Elsewhere, never."""
+    return enabled() and isinstance(provider, str) and provider.strip().lower() in SPELLINGS
 
 
 def window_for(value: str) -> int:

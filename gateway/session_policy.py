@@ -546,6 +546,10 @@ def _with_entry_pick(params, config):
     picked = params.get('provider')
     if not isinstance(picked, str):
         return params
+    # NativeCluster: every spelling of the group's provider is its route (hermes_cli/nativecluster_models.py).
+    from hermes_cli import nativecluster_models
+    if nativecluster_models.names_ours(picked):
+        return {**params, 'provider': nativecluster_models.PROVIDER}
     identity = profile_route_identity(config)
     if identity == 'auto' or picked.strip().lower() != (configured_entry_key(identity, config) or None):
         return params

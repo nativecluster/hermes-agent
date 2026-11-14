@@ -44,3 +44,17 @@ export const NATIVE_CLUSTER_COPY = {
   featuredPitch: 'Hermes’s connectors to your apps, like Slack, Notion and Linear',
   signInLater: 'Nous can’t be reached now: I’ll sign in later'
 }
+
+/** The provider's name in Hermes's error cards: the group's models are
+ *  NativeCluster's, never "the AI service". */
+export const NATIVE_CLUSTER_PROVIDER = 'NativeCluster'
+
+/** A failure Hermes words as a rejected sign-in (its `auth` layer) on
+ *  NativeCluster, where a person signs in to no model provider: NativeCluster
+ *  answers Hermes for them, so such a failure is Hermes's, never the person's
+ *  credentials (Hermes 0.22.9 said "The AI service rejected your sign-in" for
+ *  a route it had lost itself, 2026-11-13). */
+export const NATIVE_CLUSTER_ROUTE_FAILURE = {
+  title: 'Hermes couldn’t reach your group’s models',
+  body: 'Nothing was sent to NativeCluster. Send your message again; if it fails again, start a new session, and tell an administrator if that fails too.'
+}
