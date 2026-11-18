@@ -183,7 +183,10 @@ class Hermes:
             configure(self.host)
         self.front = Front(self.host, person)
         self.person = person
-        self.pkg = stage_package(root, kit or kit_dir())
+        # A package build.sh made ($NC_E2E_PACKAGE: its Python, source and kit as they ship), else
+        # the fork's own files laid out as build.sh lays them out.
+        built = os.environ.get("NC_E2E_PACKAGE")
+        self.pkg = Path(built) if built else stage_package(root, kit or kit_dir())
         self.data = root / "data"
         self.home = root / "home"
         self.home.mkdir()

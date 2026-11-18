@@ -50,7 +50,8 @@ This folder:
   moves on, a model that answers, streams slowly or stays silent), and drives
   it as its window does: `nc-bridge.js` in node (`window.js`), with the
   page's WebSocket and fetch, through a front that adds the host's ticket to
-  each request.
+  each request. `NC_E2E_PACKAGE=<a folder build.sh made>` runs the same tests
+  against that package as it ships, its own Python and kit.
 - `build.sh`: assembles the package folder and signs every program in it
   (`package_code.py` finds them and checks the signatures).
 - `notes.txt`: what is new in this release, for the Store (publish-app.sh's
