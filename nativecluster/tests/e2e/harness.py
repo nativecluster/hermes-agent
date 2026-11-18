@@ -31,7 +31,7 @@ from typing import Any, Optional
 from .fakehost import PERSON, FakeHost, Front, TcpFront
 
 FORK = Path(__file__).resolve().parents[3]
-PACKAGE_FILES = ("nc-app.json", "hermes", "nc_main.py", "chat.html", "nc-bridge.js", "icon.png")
+PACKAGE_FILES = ("nc-app.json", "hermes", "nc_main.py", "nc_cli.py", "chat.html", "nc-bridge.js", "icon.png")
 BOOT_SECONDS = float(os.environ.get("NC_E2E_BOOT_SECONDS", "120"))
 
 
@@ -59,6 +59,8 @@ def stage_package(root: Path, kit: Path) -> Path:
     for name in PACKAGE_FILES:
         (pkg / name).symlink_to(here / name)
     (pkg / "managed").symlink_to(here / "managed")
+    (pkg / "bin").symlink_to(here / "bin")
+    _stage_python(pkg / "python")
     (pkg / "src").symlink_to(FORK)
     (pkg / "vendor").mkdir()
     (pkg / "vendor" / "nativecluster").symlink_to(kit)
@@ -70,6 +72,21 @@ def stage_package(root: Path, kit: Path) -> Path:
         (pkg / "desktop" / "index.html").write_text("<!doctype html><html><head></head><body></body></html>\n",
                                                    encoding="utf-8")
     return pkg
+
+
+def _stage_python(python: Path) -> None:
+    """The package's own Python, as build.sh copies it: bin/python3 and its libraries, no other
+    program (build.sh installs Hermes's dependencies, never Hermes's own console scripts). It is
+    this test's Python; a virtual environment's needs its pyvenv.cfg beside it to find its packages."""
+    (python / "bin").mkdir(parents=True)
+    (python / "bin" / "python3").symlink_to(Path(sys.executable))
+    cfg = Path(sys.prefix) / "pyvenv.cfg"
+    if cfg.is_file():
+        shutil.copy(cfg, python / "pyvenv.cfg")
+        (python / "lib").symlink_to(Path(sys.prefix) / "lib")
+    else:
+        shutil.rmtree(python)
+        python.symlink_to(Path(sys.prefix))
 
 
 class RPCError(Exception):
@@ -197,7 +214,8 @@ class Hermes:
         self.data.mkdir(exist_ok=True)
         with open(self.log, "ab") as log:
             self.proc = subprocess.Popen(
-                [sys.executable, "-I", "-B", str(Path(__file__).with_name("app_under_test.py")), str(self.pkg)],
+                [str(self.pkg / "python" / "bin" / "python3"), "-I", "-B",
+                 str(Path(__file__).with_name("app_under_test.py")), str(self.pkg)],
                 cwd=str(self.data), env=self.env, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
         assert self.proc.stdin is not None
         self.proc.stdin.write(self.host.secrets_json())
@@ -258,9 +276,13 @@ class Hermes:
             s.sendall(json.dumps(dict(kw, op=op)).encode() + b"\n")
             out = s.makefile("r", encoding="utf-8").readline()
         res = json.loads(out)
-        if "error" in res:
+        if res.get("error"):
             raise RuntimeError(res["error"])
         return res
+
+    def terminal(self, command: str) -> dict:
+        """command, run in the agent's own terminal (its terminal tool) in Files: output, exit_code."""
+        return self.ctl("terminal", command=command)["result"]
 
     def stop(self) -> None:
         for w in self.node_windows:

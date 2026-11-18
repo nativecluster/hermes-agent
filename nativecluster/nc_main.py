@@ -125,6 +125,12 @@ def _setup(launched):
     import certifi
 
     os.environ["SSL_CERT_FILE"] = certifi.where()
+    # `hermes` in the agent's terminal and the terminal panel's: Hermes's own command line
+    # (bin/hermes), first on the PATH they get. Without it the agent reached for
+    # `PYTHONPATH=... python3 -m hermes_cli.main`, which ran from Files, where a folder it had
+    # made named `nativecluster` stood in for the kit (2026-11-17).
+    os.environ["PATH"] = os.pathsep.join([os.path.join(HERE, "bin")] + [
+        p for p in os.environ.get("PATH", "").split(os.pathsep) if p and p != os.path.join(HERE, "bin")])
     _person_config(home)
     _work_folder(data)
     return token

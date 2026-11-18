@@ -994,9 +994,38 @@ _CRON_SUBCOMMANDS["add"] = _CRON_SUBCOMMANDS["create"]
 _CRON_SUBCOMMANDS["rm"] = _CRON_SUBCOMMANDS["delete"] = _CRON_SUBCOMMANDS["remove"]
 
 
+# NativeCluster: a job lives on NativeCluster's clock, which only Hermes's own process reaches (the
+# host's credential arrives on that process's stdin alone, never in a terminal's environment).
+# Changed from a terminal, a job was saved and never armed, so it would never run; the command says
+# what changes jobs there instead, and changes nothing. Reading them works as anywhere.
+_CRON_CHANGES = {"create": "create", "add": "create", "edit": "change", "pause": "pause",
+                 "resume": "resume", "run": "run", "remove": "remove", "rm": "remove",
+                 "delete": "remove", "tick": "run"}
+
+
+def _nativecluster_terminal_refusal(subcmd) -> Optional[str]:
+    import os
+
+    from hermes_cli import embedded_gateway
+
+    verb = _CRON_CHANGES.get(subcmd or "")
+    if verb is None or os.environ.get("NC_HERMES") != "1":
+        return None
+    if embedded_gateway.listener() is not None:
+        # Hermes's own process, which serves the host's socket. Not the environment's word: a
+        # terminal inherits the host's socket paths, never what the host handed this process.
+        return None
+    return (f"On NativeCluster, Hermes keeps its scheduled jobs on NativeCluster's clock, which this terminal "
+            f"cannot reach. Nothing was changed. To {verb} a job, ask Hermes in the chat: its cronjob_manage "
+            f"tool does it. `hermes cron list` and `hermes cron runs` work here.")
+
+
 def cron_command(args):
     """Handle cron subcommands."""
     subcmd = getattr(args, 'cron_command', None)
+    if (refusal := _nativecluster_terminal_refusal(subcmd)) is not None:
+        print(refusal, file=sys.stderr)
+        return 2
     handler = _CRON_SUBCOMMANDS.get("list" if subcmd is None else subcmd)
     if handler is not None:
         return handler(args)

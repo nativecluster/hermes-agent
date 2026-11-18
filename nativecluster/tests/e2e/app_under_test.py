@@ -44,7 +44,22 @@ def _environ(cmd):
     return {"value": os.environ.get(str(cmd.get("name") or ""))}
 
 
-OPS = {"reap": _reap, "leases": _leases, "environ": _environ, "ping": lambda _cmd: {"ok": True}}
+def _terminal(cmd):
+    # A command in the agent's own terminal (the terminal tool, as the model calls it), in Files.
+    from tools.terminal_tool import terminal_tool
+
+    return {"result": json.loads(terminal_tool(command=str(cmd["command"]), task_id="e2e", force=True,
+                                               workdir=os.environ.get("TERMINAL_CWD") or None))}
+
+
+def _cron_tool(cmd):
+    # The agent's own cronjob_manage tool, in Hermes's process, as the model calls it.
+    from tools.cronjob_tools import cronjob
+
+    return {"result": json.loads(cronjob(action="create", schedule=str(cmd["schedule"]), prompt=str(cmd["prompt"])))}
+
+
+OPS = {"terminal": _terminal, "cron_tool": _cron_tool, "reap": _reap, "leases": _leases, "environ": _environ, "ping": lambda _cmd: {"ok": True}}
 
 
 def _serve(path):

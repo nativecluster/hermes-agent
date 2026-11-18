@@ -90,10 +90,12 @@ cp "$fork/LICENSE" "$out/LICENSE.hermes"
 cp -R "$kit" "$out/vendor/nativecluster"
 [ -f "$fork/apps/desktop/dist/index.html" ] || { echo "build.sh: build the desktop interface first (apps/desktop/dist)" >&2; exit 1; }
 cp -R "$fork/apps/desktop/dist" "$out/desktop"
-for f in nc-app.json icon.png hermes nc_main.py chat.html nc-bridge.js; do
+for f in nc-app.json icon.png hermes nc_main.py nc_cli.py chat.html nc-bridge.js; do
 	cp "$fork/nativecluster/$f" "$out/$f"
 done
 cp -R "$fork/nativecluster/managed" "$out/managed"
+# `hermes` in the person's terminals: Hermes's own command line (nc_cli.py).
+cp -R "$fork/nativecluster/bin" "$out/bin"
 find "$out" -name __pycache__ -prune -exec rm -rf {} +
 find "$out" -type l -print | grep . && { echo "build.sh: the package holds a link" >&2; exit 1; }
 sign_package "$out"
