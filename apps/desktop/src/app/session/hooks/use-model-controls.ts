@@ -448,6 +448,9 @@ export function useModelControls({
               }
 
               finishSwitch(result)
+              // A pick confirmed in the dialog is kept as one that needed none is (NativeCluster,
+              // 2026-11-18: a confirmed pick was lost when Hermes was opened again).
+              keepPick()
             },
             rollback: () => {
               const repaint = retryToken === null ? restored : settleModelPick(liveSessionId, retryToken, false)
