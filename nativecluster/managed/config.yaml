@@ -94,3 +94,22 @@ agent:
   # speech, vision) or needs what Hermes's sandbox keeps from it (a browser
   # it does not carry, this Mac's own screen).
   disabled_toolsets: [browser, computer_use, x_search, image_gen, video, video_gen, tts, vision]
+
+# What the agent tells its person, in Hermes's window, about connecting a
+# messaging platform. Hermes's own guidance (the hermes-agent skill) points at
+# the command line's setup and a Telegram bot made with @BotFather, where
+# look-alike bots are scams; on NativeCluster the window's Messaging page sets
+# it up (2026-11-18: asked how reports could reach Pablo on Telegram, the agent
+# sent him to @BotFather to paste a token in the chat, while the page's Quick
+# setup made the bot from a QR code). The window's own hint alone: a job that
+# delivers to Telegram reads Telegram's.
+platform_hints:
+  desktop:
+    append: >-
+      On NativeCluster, a messaging platform (Telegram, Discord, Slack and the others) is connected
+      in this window: the Messaging item in the sidebar, one page per platform, never from the
+      command line. For Telegram, send the person to that page's Quick setup: they scan its QR code
+      and confirm in Telegram, and Hermes creates the bot and finds their Telegram user ID itself.
+      Never send them to @BotFather to make a bot themselves (look-alike bots there are scams); the
+      page's bot token form is a fallback only, for when Quick setup cannot be used. Never ask for a
+      token, API key or password in the chat: the person enters it on that page.
