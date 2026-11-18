@@ -300,6 +300,23 @@ _SKILL_MISSING_FIELDS = (
     ("missing_credential_files", "credential file {}"))
 
 
+def _hosted_connectors_serve(payload: dict) -> bool:
+    """A skill that names hosted connectors (``metadata.hermes.connectors``: google-workspace's
+    Gmail and Google Calendar) has a second way to its apps besides its own setup: the connector
+    tools a run reaches through ``tool_search``/``tool_call``. While that surface is on for this
+    profile (``connectors_available``, the connector tools' own gate), the skill's missing own setup
+    blocks nothing: the job runs and reaches what is connected, and its prompt says what to do when
+    nothing is (the Morning briefing blueprint's good-morning). The gate fails closed, so a profile
+    with no way to connectors is judged on the skill's own setup alone."""
+    metadata = payload.get("metadata")
+    hermes = metadata.get("hermes") if isinstance(metadata, dict) else None
+    named = hermes.get("connectors") if isinstance(hermes, dict) else None
+    if not isinstance(named, list) or not any(isinstance(slug, str) and slug.strip() for slug in named):
+        return False
+    from tools.connectors.gateway import config as gateway_config
+    return gateway_config.connectors_available()
+
+
 def _preflight_check_skills(job: dict) -> Optional[str]:
     """Block only on an affirmative ``setup_needed`` verdict from ``skill_view``; skills that fail
     to load fall through to ``_build_job_prompt``'s skipped-skill handling (fail-open)."""
@@ -316,6 +333,11 @@ def _preflight_check_skills(job: dict) -> Optional[str]:
         if not isinstance(payload, dict) or not payload.get("success"):
             continue
         if payload.get("setup_needed") or payload.get("readiness_status") == "setup_needed":
+            if _hosted_connectors_serve(payload):
+                logger.info(
+                    "Job '%s': skill '%s' has no setup of its own here; the job runs on its hosted "
+                    "connectors", job.get("name", job.get("id")), skill_name)
+                continue
             missing = [
                 fmt.format(name)
                 for key, fmt in _SKILL_MISSING_FIELDS

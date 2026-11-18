@@ -97,7 +97,11 @@ validates that the job's configuration can actually produce a successful run:
   missing primary key; a pinned job does not use that chain, so it is always
   checked),
 - attached skills are ready (no missing required environment variables,
-  commands, or credential files),
+  commands, or credential files). A skill that names hosted connectors
+  (`metadata.hermes.connectors`, as `google-workspace` names Gmail and Google
+  Calendar) is not blocked for its own missing setup while connectors are
+  available to the profile: the run reaches those apps through them,
+  and the job's prompt decides what to do when none is connected,
 - delivery platform targets are known and have gateway credentials configured
   (`local`/`origin` targets are never checked),
 - every MCP server the job names in its own `enabled_toolsets` resolved to at
