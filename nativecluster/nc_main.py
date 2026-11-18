@@ -197,6 +197,12 @@ FIRST_SETTINGS = (
     (("auxiliary", "approval", "timeout"), 300),
     (("auxiliary", "title_generation", "model"), "assist"),
     (("code_execution", "mode"), "strict"),
+    # A model picked with /model, the CLI's or a messaging chat's, is the person's from then on, as a
+    # pick in the window's menu is (Pablo, 2026-11-18: "whenever I open Hermes' it switches the
+    # model that I had been using. It doesn't remember when I switch models"). Hermes keeps a plain
+    # pick to its session unless this is on (hermes_cli/model_switch.py resolve_persist_behavior,
+    # #86414); --session and --once still keep one to its session. The person's to turn off.
+    (("model", "persist_switch_by_default"), True),
 )
 
 

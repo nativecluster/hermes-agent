@@ -284,6 +284,19 @@ class Hermes:
         """command, run in the agent's own terminal (its terminal tool) in Files: output, exit_code."""
         return self.ctl("terminal", command=command)["result"]
 
+    def restart(self) -> Hermes:
+        """Hermes stopped and started again, as NativeCluster does (its data kept, the host the same)."""
+        for w in self.node_windows:
+            w.quit()
+        self.node_windows = []
+        if self.proc is not None and self.proc.poll() is None:
+            self.proc.terminate()
+            self.proc.wait(timeout=60)
+        for path in (self.app_socket, self.control):
+            with contextlib.suppress(OSError):
+                os.remove(path)
+        return self.start()
+
     def stop(self) -> None:
         for w in self.node_windows:
             w.quit()

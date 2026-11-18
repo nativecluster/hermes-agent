@@ -260,3 +260,35 @@ def test_a_fallback_is_one_of_the_groups_models(monkeypatch, tmp_path):
                                       "fallback_model": hosted})
     assert kept["fallback_providers"] == ours, "a hand-written hosted fallback is dropped at a start"
     assert kept["fallback_model"] is None
+
+
+def test_a_plain_pick_is_the_persons_and_the_next_start_keeps_it(monkeypatch, tmp_path):
+    # Pablo, 2026-11-18: "whenever I open Hermes' it switches the model that I had been using. It
+    # doesn't remember when I switch models." A plain pick (no --session, no --once) kept to its
+    # session unless model.persist_switch_by_default was on, and it was off.
+    nc_main = _nc_main(monkeypatch, {**ANSWER, "models": ["qwen3.8:27b", "gemma4:31b"]})
+    monkeypatch.setenv("NC_HERMES", "1")
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    first = _start(nc_main, tmp_path, None)
+    assert first["model"]["default"] == "agent/qwen3.8:27b"
+    assert first["model"]["persist_switch_by_default"] is True
+    from hermes_cli import nativecluster_models as ncm
+    from hermes_cli.model_switch import ModelSwitchResult, persist_model_selection, resolve_persist_behavior
+
+    assert resolve_persist_behavior(False, False) is True, "a plain pick persists"
+    assert resolve_persist_behavior(False, True) is False, "--session keeps it to its session"
+    assert resolve_persist_behavior(False, False, is_once=True) is False, "--once too"
+    persist_model_selection(ModelSwitchResult(success=True, new_model="agent/gemma4:31b",
+                                              target_provider=ncm.PROVIDER, base_url=ncm.BASE_URL,
+                                              api_mode="chat_completions"), tmp_path / "config.yaml")
+    picked = yaml.safe_load((tmp_path / "config.yaml").read_text())["model"]
+    assert (picked["default"], picked["nativecluster_pick"]) == ("agent/gemma4:31b", "agent/gemma4:31b")
+    restarted = _start(nc_main, tmp_path, None)
+    assert restarted["model"]["default"] == "agent/gemma4:31b", "the next start keeps the person's pick"
+    assert restarted["model"]["nativecluster_pick"] == "agent/gemma4:31b"
+
+
+def test_a_person_who_turned_keeping_picks_off_keeps_it_off(monkeypatch, tmp_path):
+    nc_main = _nc_main(monkeypatch, ANSWER)
+    kept = _start(nc_main, tmp_path, {"model": {"persist_switch_by_default": False}})
+    assert kept["model"]["persist_switch_by_default"] is False
