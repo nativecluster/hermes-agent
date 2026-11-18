@@ -466,6 +466,9 @@ class TcpFront:
     def __init__(self, front: Front, app_socket: str) -> None:
         self.front, self.app_socket = front, app_socket
         self.paths: list[str] = []
+        # While set, what the window sends on a connection already open reaches no one (a socket
+        # the window still holds open after the other end stopped reading it).
+        self.swallow = threading.Event()
         self.lock = threading.Lock()
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -520,17 +523,19 @@ class TcpFront:
             client.close()
             app.close()
             return
-        _pipe(client, app)
+        _pipe(client, app, self.swallow)
 
 
-def _pipe(a: socket.socket, b: socket.socket) -> None:
-    """Bytes both ways until either end closes."""
-    def one_way(src: socket.socket, dst: socket.socket) -> None:
+def _pipe(a: socket.socket, b: socket.socket, swallow: Optional[threading.Event] = None) -> None:
+    """Bytes both ways until either end closes; a's, while swallow is set, to no one."""
+    def one_way(src: socket.socket, dst: socket.socket, drop: Optional[threading.Event] = None) -> None:
         try:
             while True:
                 data = src.recv(65536)
                 if not data:
                     break
+                if drop is not None and drop.is_set():
+                    continue
                 dst.sendall(data)
         except OSError:
             pass
@@ -542,7 +547,7 @@ def _pipe(a: socket.socket, b: socket.socket) -> None:
 
     t = threading.Thread(target=one_way, args=(b, a), daemon=True)
     t.start()
-    one_way(a, b)
+    one_way(a, b, swallow)
     t.join(timeout=5)
     a.close()
     b.close()
