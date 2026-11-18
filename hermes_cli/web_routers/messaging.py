@@ -876,6 +876,7 @@ async def apply_telegram_onboarding(pairing_id: str, body: TelegramOnboardingApp
         record = _telegram_record_or_404(pairing_id)
         bot_token = record.bot_token
         bot_username = record.bot_username
+        owner_user_id = record.owner_user_id
         if not bot_token:
             raise HTTPException(status_code=409, detail="Telegram setup is not ready yet.")
 
@@ -886,6 +887,12 @@ async def apply_telegram_onboarding(pairing_id: str, body: TelegramOnboardingApp
             save_env_value("TELEGRAM_BOT_TOKEN", bot_token)
             save_env_value("TELEGRAM_ALLOWED_USERS", ",".join(allowed_user_ids))
             _write_platform_enabled("telegram", True)
+            # NativeCluster: the owner's chat is the home channel (hermes_cli/nativecluster_telegram.py).
+            from hermes_cli.nativecluster_telegram import keep_owner_as_home
+            try:
+                keep_owner_as_home(owner_user_id, allowed_user_ids)
+            except Exception:  # health: allow BLE001 -- the setup is saved; /sethome still sets the home
+                _log.warning("Telegram Quick setup: the owner's chat was not made the home channel", exc_info=True)
 
     with _onboarding_save_errors("Telegram onboarding apply failed", "Failed to save Telegram setup."):
         await asyncio.to_thread(_apply)

@@ -31,6 +31,7 @@ def test_the_window_sends_messaging_setup_to_its_messaging_page():
     assert "Messaging" in hint and "Quick setup" in hint and "QR code" in hint
     assert "never" in hint.lower() and "token" in hint and "chat" in hint
     assert "fallback" in hint
+    assert "scheduled reports" in hint and "/sethome" in hint
 
 
 def test_a_job_delivering_to_telegram_carries_no_setup_guidance():

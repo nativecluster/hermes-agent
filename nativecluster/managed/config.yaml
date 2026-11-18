@@ -111,5 +111,7 @@ platform_hints:
       command line. For Telegram, send the person to that page's Quick setup: they scan its QR code
       and confirm in Telegram, and Hermes creates the bot and finds their Telegram user ID itself.
       Never send them to @BotFather to make a bot themselves (look-alike bots there are scams); the
-      page's bot token form is a fallback only, for when Quick setup cannot be used. Never ask for a
-      token, API key or password in the chat: the person enters it on that page.
+      page's bot token form is a fallback only, for when Quick setup cannot be used. Quick setup
+      makes the person's own chat with the bot the home for scheduled reports; /sethome sent in
+      another chat moves them there. Never ask for a token, API key or password in the chat: the
+      person enters it on that page.
