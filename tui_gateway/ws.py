@@ -100,7 +100,10 @@ _WS_DISPATCH_QUEUE_MAX = 256
 # transcript, so running them through the serial control lane turns an inexpensive interrupt or
 # control read behind them into a client timeout.  Keep the exception deliberately narrow: mutating
 # RPCs still retain arrival order, and no more than two expensive reads consume a connection.
-_WS_CONCURRENT_READ_METHODS = frozenset({"session.context_breakdown"})
+# ``model.options`` reads the provider's model list, which may wait on the provider (a NativeCluster
+# host asking its other Macs: up to 15 s); in the serial lane a person's next send, sent on a new
+# chat while the menu loaded, waited behind it unanswered.
+_WS_CONCURRENT_READ_METHODS = frozenset({"session.context_breakdown", "model.options"})
 _WS_CONCURRENT_READ_LIMIT = 2
 # Reads admitted beyond the running ones; one more parks the reader (as the serial lane did).
 _WS_WAITING_READ_LIMIT = 8

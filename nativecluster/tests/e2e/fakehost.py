@@ -97,6 +97,10 @@ class FakeHost:
         self.replies: list[Reply] = []
         self.default_reply = Reply()
         self.model_started = threading.Event()
+        # While set, the models route hangs (a host busy asking a lent Mac that does not answer)
+        # until it is cleared; the kit gives up on it after its own timeout.
+        self.models_hang = threading.Event()
+        self._models_free = threading.Event()
         # Requests the front passed to the app: id -> (issued on the line's clock, person).
         self.issued: dict[str, tuple] = {}
         self._grants = 0
@@ -104,6 +108,7 @@ class FakeHost:
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
 
     def close(self) -> None:
+        self._models_free.set()
         self.server.shutdown()
         self.server.server_close()
 
@@ -228,6 +233,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _models(self, method: str, q: dict, body: bytes) -> None:
         h = self.server.host
+        if h.models_hang.is_set():
+            h._models_free.wait(timeout=60)
         task, kind = q.get("task", ""), q.get("kind", "chat")
         if kind != "chat":
             self._json({"task": task, "kind": kind, "models": [], "to_get": []})

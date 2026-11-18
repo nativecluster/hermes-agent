@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+import time
 from typing import Any, List
 
 logger = logging.getLogger(__name__)
@@ -89,6 +91,44 @@ def pick(model: str) -> str:
     return "%s/%s" % (TASK, model)
 
 
+# A host that cannot be asked now (it waits on another of the group's Macs; the kit gives up after
+# 15 s) is not asked again for ASK_AGAIN seconds: the model menu, a new chat and each start use the
+# last answer it gave meanwhile, never another 15 s per lookup while the person waits (a new chat's
+# model menu held the window's next message 15 s per lookup, H7, 2026-11-18).
+ASK_AGAIN = 30.0
+_last_lock = threading.Lock()
+_last: dict = {"kit": None, "answer": None, "failed_at": 0.0}
+
+
+def _answer() -> dict:
+    """The host's answer for the agent's task (models route: models, windows), the last good one
+    while the host cannot be asked; raises when there is none."""
+    import sys
+
+    kit = sys.modules.get("nativecluster")
+    with _last_lock:
+        if _last["kit"] is not kit:
+            _last.update(kit=kit, answer=None, failed_at=0.0)
+        last, failed_at = _last["answer"], _last["failed_at"]
+    if failed_at and time.monotonic() - failed_at < ASK_AGAIN:
+        if last is not None:
+            return last
+        raise RuntimeError("NativeCluster's host could not say just now which models the group offers")
+    from nativecluster import models
+
+    try:
+        answer = models().answer(TASK)
+    except Exception:
+        with _last_lock:
+            _last["failed_at"] = time.monotonic()
+        if last is not None:
+            return last
+        raise
+    with _last_lock:
+        _last.update(answer=answer, failed_at=0.0)
+    return answer
+
+
 def offered() -> List[str]:
     """The group's models Hermes may use for its agent, best first: those the
     host names for the task whose window here holds Hermes's (a model with no
@@ -97,9 +137,7 @@ def offered() -> List[str]:
     if not picks_supported():
         return []
     try:
-        from nativecluster import models
-
-        answer = models().answer(TASK)
+        answer = _answer()
     except Exception as e:  # noqa: BLE001
         logger.warning("nativecluster: the models for %s: %s", TASK, e)
         return []
@@ -133,9 +171,7 @@ def window_for(value: str) -> int:
     (``agent/<model>``, or the model's name; the task alone is the task's
     best), 0 when the host names none or cannot be asked."""
     try:
-        from nativecluster import models
-
-        answer = models().answer(TASK)
+        answer = _answer()
     except Exception:  # noqa: BLE001
         return 0
     value = (value or "").strip()
