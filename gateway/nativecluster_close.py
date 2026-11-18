@@ -5,8 +5,9 @@ MacBook's GPUs at 100% and NativeCluster's Usage showing a Hermes call for minut
 Hermes keeps a conversation's turn running when its window goes away, so a client can come back
 to it; on NativeCluster every such turn holds a place in the group's one line and an engine, for
 nobody. So when the window's connection closes and, after GRACE (a window reconnecting, as after
-a dropped socket, attaches again within it), no window watches a session it started from the
-window, that session's queued messages are withdrawn and its running turn is interrupted, as
+a dropped socket or Hermes quit and opened again, attaches again within it), no window watches a
+session it started from the window, that session's queued messages are withdrawn and its running
+turn is interrupted, as
 Hermes's own Stop does: the turn's model call is closed (its HTTP request to NativeCluster's host
 ends mid-stream and the kit gives its grant back), so the line frees the seat and the engine stops.
 
@@ -19,8 +20,11 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-# Seconds a window has to attach again before its sessions' work stops.
-GRACE = 2.0
+# Seconds a window has to attach again before its sessions' work stops: ten (Pablo approved,
+# 2026-11-18). Two stopped the turn of a window quit and opened again (2026-11-17: its socket closed
+# at 17:25:41.208, the new one opened 1.95 s later, and its first call came 4.25 s after the close),
+# while a window closed for good still frees its seat and engine within seconds.
+GRACE = 10.0
 # The launch surface of a session started from Hermes's window (session_policy.SURFACES).
 WINDOW_SURFACES = frozenset({'gui'})
 # The loop keeps only a weak reference to a task: these wait out their grace here.
