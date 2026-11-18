@@ -40,8 +40,17 @@ This folder:
   catalog's hosts as recorded from each server's OAuth metadata
   (`dev/probe_mcp_hosts.py`), and `dev/write_planes.py` writes the planes
   from it.
-- `tests/`: the NativeCluster parts' own tests (`python -m pytest
-  nativecluster/tests` from the fork's root).
+- `tests/`: the NativeCluster parts' own tests, one command from the fork's
+  root: `nativecluster/run-tests.sh` (`PYTHON` names Hermes's test
+  environment's Python; `NC_KIT` NativeCluster's `sdk/python/nativecluster`,
+  by default the NativeCluster checkout beside the fork; pytest's own
+  arguments pass through, `-k` to pick tests). `tests/e2e/` starts Hermes as
+  NativeCluster starts it, against a fake host (`fakehost.py`: the host's
+  socket and tickets, the one line with the host's lanes on a clock the test
+  moves on, a model that answers, streams slowly or stays silent), and drives
+  it as its window does: `nc-bridge.js` in node (`window.js`), with the
+  page's WebSocket and fetch, through a front that adds the host's ticket to
+  each request.
 - `build.sh`: assembles the package folder and signs every program in it
   (`package_code.py` finds them and checks the signatures).
 - `notes.txt`: what is new in this release, for the Store (publish-app.sh's
