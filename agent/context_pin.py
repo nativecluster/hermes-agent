@@ -38,6 +38,12 @@ def advertised_context_length(model: str, base_url: str = "") -> Optional[int]:
         DEFAULT_CONTEXT_LENGTHS, _load_model_metadata_disk_cache, _longest_key_match,
         _strip_provider_prefix, get_cached_context_length,
     )
+    # NativeCluster: the provider is the group's own Macs, and the window it advertises is the one
+    # its host names for the model (hermes_cli/nativecluster_models.py), never this catalog's figure
+    # for a hosted model of that family ("qwen" 131,072, "gemma4" 256,000), which no Mac serves.
+    from hermes_cli import nativecluster_models as ncm
+    if ncm.enabled() and ncm.is_ours(base_url=base_url):
+        return ncm.window_for(str(model or "")) or None
     model = _strip_provider_prefix(str(model or ""))
     if not model:
         return None

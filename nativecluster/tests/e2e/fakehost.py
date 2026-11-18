@@ -62,8 +62,16 @@ class Reply:
     silence seconds of nothing (a long prompt being read, a busy Mac)."""
 
     def __init__(self, text: str = "Hello from the group's model.", silence: float = 0.0,
-                 pieces: int = 3, gap: float = 0.0) -> None:
+                 pieces: int = 3, gap: float = 0.0, status: int = 200) -> None:
         self.text, self.silence, self.pieces, self.gap = text, silence, pieces, gap
+        # A status other than 200 is the engine's refusal, its words in text.
+        self.status = status
+
+
+def overflow(prompt: int, holds: int) -> Reply:
+    """The engine's refusal of a prompt longer than the window this Mac holds the model at."""
+    return Reply(status=400, text=f"prompt is {prompt} tokens but the context holds {holds}; raise num_ctx "
+                                  "(up to the model's trained context) or shorten the prompt")
 
 
 class FakeHost:
@@ -315,6 +323,9 @@ class _Handler(BaseHTTPRequestHandler):
                         return
                 except OSError:
                     return
+        if r.status != 200:
+            self._json({"error": {"message": r.text, "type": "invalid_request_error"}}, r.status)
+            return
         if not call.get("stream"):
             self._json({"id": "c1", "object": "chat.completion", "model": call.get("model", ""),
                         "choices": [{"index": 0, "finish_reason": "stop",
