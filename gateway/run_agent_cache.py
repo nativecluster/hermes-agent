@@ -353,6 +353,18 @@ class GatewayAgentCacheMixin:
                 logger.debug("Failed to release displaced turn lease gen %s for %s", gen, session_key,
                              exc_info=True)
 
+    def _held_active_session_lease_ids(self) -> set[str]:
+        """The active-session leases this gateway's live turns hold (``turn.lease``, released with
+        the turn). A process that also serves the TUI sidecar sweeps the registry for its own pid:
+        these are this gateway's, never an orphan of the sidecar's (tui_gateway's
+        ``_own_live_lease_ids``)."""
+        held = set()
+        for state in list(self._sessions_map().values()):
+            lease = state.turn.lease
+            if lease is not None and not getattr(lease, "released", False):
+                held.add(str(lease.lease_id))
+        return held
+
     def _held_turn_lease(self, session_key: str, run_generation: int):
         """Return ``(registry, lease_tokens)`` when ``session_key`` holds a lease token for
         ``run_generation``, else None. Callers ``get``/``pop`` the token from the map themselves."""

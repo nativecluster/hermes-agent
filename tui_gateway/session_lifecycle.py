@@ -310,11 +310,25 @@ def _release_hosted_room_turn_slot(session: dict) -> None:
 
 def _own_live_lease_ids(*, exclude=None) -> set[str]:
     """Snapshot leases still backed by this process's live session records (plus leases deferred past a
-    close for an unsettled isolated turn — still ours until the child settles)."""
+    close for an unsettled isolated turn — still ours until the child settles, and the leases of the
+    turns a gateway runs in this same process)."""
     with _sessions_lock:
         return {str(lease.lease_id) for session in _sessions.values()
                 if (lease := session.get("active_session_lease")) is not None and lease is not exclude
-                } | set(_deferred_active_session_leases)
+                } | set(_deferred_active_session_leases) | _gateway_turn_lease_ids()
+
+
+def _gateway_turn_lease_ids() -> set[str]:
+    """The leases of the turns a gateway runs in this process. A gateway that serves its API here
+    (Desktop's ``serve``, NativeCluster's one process) runs its chats beside this sidecar under the
+    same pid, each turn holding its own lease for as long as it runs: none is an orphan of ours.
+    Without them the idle reaper dropped the lease of every such turn running past its first 30 s
+    ("Reclaimed 1 orphaned active-session lease(s)" mid-turn, NativeCluster, 2026-11-17)."""
+    import sys
+
+    run_api = sys.modules.get("gateway.run_api")
+    held = getattr(getattr(run_api, "_ACTIVE_RUNNER", None), "_held_active_session_lease_ids", None)
+    return set(held()) if callable(held) else set()
 
 
 @contextlib.contextmanager
