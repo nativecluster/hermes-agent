@@ -22,6 +22,106 @@
     return noop
   }
 
+  // A person's message is a turn of their own in NativeCluster's line. The
+  // host lets work wait in the people's lane while the request that started
+  // it may last (its 20-minute turn), and the chat's socket is one request
+  // that stays open for hours: work the window started more than twenty
+  // minutes after the socket opened waited behind people, placed like
+  // background work (2026-11-17: the 16:35 message of a window opened at
+  // 15:52 went to a slow laptop in the background lane). So each message the
+  // window sends, and each answer the person gives a running turn, is first
+  // its own request, POST /nc/turn naming its conversation (nc_main.py's
+  // Front), and goes on the socket once that request is answered, in the
+  // order the interface sent its frames.
+  var TURN_METHODS = {}
+  ;[
+    'prompt.submit', 'prompt.background', 'prompt.btw', 'prompt.steer_queued',
+    'prompt.replace_queued', 'session.steer', 'slash.exec', 'command.dispatch',
+    'approval.respond', 'clarify.respond'
+  ].forEach(function (m) { TURN_METHODS[m] = true })
+  var CONVERSATION_ID = /^[A-Za-z0-9_.:-]{1,80}$/
+  // A turn's request that has not been answered by then lets its frame go
+  // anyway: the message is never held back for it.
+  var TURN_WAIT_MS = 5000
+
+  function frameOf(data) {
+    if (typeof data !== 'string' || data.indexOf('"method"') < 0) return null
+    try {
+      var m = JSON.parse(data)
+      return m && typeof m === 'object' && typeof m.method === 'string' ? m : null
+    } catch (e) {
+      return null
+    }
+  }
+
+  function turnConversation(frame) {
+    if (!frame || !TURN_METHODS[frame.method]) return null
+    var sid = frame.params && frame.params.session_id
+    return typeof sid === 'string' && CONVERSATION_ID.test(sid) ? sid : ''
+  }
+
+  function startTurn(conversation) {
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null
+    var timer = ctl ? setTimeout(function () { ctl.abort() }, TURN_WAIT_MS) : null
+    var init = {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversation: conversation }),
+      credentials: 'same-origin'
+    }
+    if (ctl) init.signal = ctl.signal
+    var done = function () {
+      if (timer) clearTimeout(timer)
+    }
+    return fetch(BASE + '/nc/turn', init).then(done, done)
+  }
+
+  // The chat's socket, as the interface opens it: its frames go out in the
+  // order it sent them, each turn's after its request.
+  function watchSocket(ws) {
+    var nativeSend = ws.send
+    var queue = []
+    var flush = function () {
+      while (queue.length && queue[0].ready) {
+        var item = queue.shift()
+        if (ws.readyState === 1) nativeSend.call(ws, item.data)
+      }
+    }
+    ws.send = function (data) {
+      var conversation = turnConversation(frameOf(data))
+      if (conversation === null && !queue.length) return nativeSend.call(ws, data)
+      var item = { data: data, ready: conversation === null }
+      queue.push(item)
+      if (conversation === null) return flush()
+      startTurn(conversation).then(function () {
+        item.ready = true
+        flush()
+      })
+    }
+    return ws
+  }
+
+  var NativeWebSocket = window.WebSocket
+  if (typeof NativeWebSocket === 'function') {
+    var isChatSocket = function (url) {
+      try {
+        var u = new URL(String(url), location.href)
+        return u.host === location.host && u.pathname === BASE + '/api/ws'
+      } catch (e) {
+        return false
+      }
+    }
+    var ChatAwareWebSocket = function WebSocket(url, protocols) {
+      var ws = arguments.length > 1 ? new NativeWebSocket(url, protocols) : new NativeWebSocket(url)
+      return isChatSocket(url) ? watchSocket(ws) : ws
+    }
+    ChatAwareWebSocket.prototype = NativeWebSocket.prototype
+    ;['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'].forEach(function (k) {
+      ChatAwareWebSocket[k] = NativeWebSocket[k]
+    })
+    window.WebSocket = ChatAwareWebSocket
+  }
+
   // Hermes 0.22 reaches its own gateway natively: a chat socket names a dial
   // and a one-use ticket, which the desktop app mints on the gateway's private
   // socket. Here NativeCluster's side of this origin mints the real one for

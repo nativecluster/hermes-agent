@@ -490,12 +490,16 @@ class Front:
 
     Whom Hermes's model calls are for: Hermes runs a turn on threads of its
     own, which carry no request's origin. The page asks POST /nc/turn just
-    before each message it sends, naming the conversation, and that
-    request's ticket is the turn's: every model call Hermes makes then is a
-    job of it that its person waits for (otherwise_acting_for), in the
-    people's lane while the host lets that request's turn last, then behind
-    people, in that conversation (which keeps its reading warm on the
-    engine). Opening the chat's socket starts a turn too."""
+    before each message it sends, naming the conversation (nc-bridge.js for
+    Hermes's interface, chat.html for /simple), and that request's ticket is
+    the turn's: every model call that conversation's turn makes is a job of
+    it that its person waits for (gateway/nativecluster_turns.py), in the
+    people's lane while the host lets that request's turn last (twenty
+    minutes), then behind people, in that conversation (which keeps its
+    reading warm on the engine). A model call no conversation's turn covers
+    acts for the last turn begun (otherwise_acting_for). Opening the chat's
+    socket starts a turn too, but the socket stays open for hours: each
+    message must start its own."""
 
     def __init__(self, app, token, person, page):
         self.app, self.token, self.person, self.page = app, token.encode(), person, page
@@ -506,6 +510,10 @@ class Front:
         t = nc.ticket_of(scope)
         if t is not None and t.person and t.id:
             self.turn = nc.for_job(t.person, request=t.id, waits=True)
+            if conversation:
+                from gateway import nativecluster_turns
+
+                nativecluster_turns.note(conversation, self.turn)
         if conversation is not None:
             self.conversation = conversation
 

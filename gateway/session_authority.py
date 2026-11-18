@@ -1148,6 +1148,9 @@ class SessionAuthority:
         the FIFO and re-raises ManagedExecutionUnknown."""
         from gateway.session_finite import execute_finite_admission
         from gateway.session_managed_worker import ManagedExecutionUnknown
+        # NativeCluster: the turn runs as the one its person's last window message started
+        # (gateway/nativecluster_turns.py); elsewhere this enters nothing.
+        from gateway.nativecluster_turns import scope as window_turn
         review = getattr(live.review, '_background_review_run', None)
         if review is not None and not review.request_done.is_set():
             # A cold /refine's review shares the session id, as the resident agent's does: cancel it
@@ -1156,7 +1159,8 @@ class SessionAuthority:
             await asyncio.to_thread(cancel_background_review_for_live_turn, live.review)
         try:
             try:
-                return await execute_finite_admission(self, ref, row), 'completed'
+                with window_turn(ref.session_id):
+                    return await execute_finite_admission(self, ref, row), 'completed'
             finally:
                 with live.event_stream.lock:
                     self.executing.pop(ref.session_id, None)
