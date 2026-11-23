@@ -1,7 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import type { HermesSelectPathsOptions } from '@/global'
 import { $composerAttachments, type ComposerAttachment, updateComposerAttachment } from '@/store/composer'
+import { $notifications, clearNotifications } from '@/store/notifications'
 import { $connection } from '@/store/session'
 
 import { droppedFileInlineRefs } from '../composer/inline-refs'
@@ -455,6 +457,130 @@ describe('useComposerActions native image drops', () => {
         path: durablePath
       })
     )
+  })
+})
+
+// NativeCluster's bridge (a page, not Electron) knows no path for a file
+// picked or dropped from Finder, and its agent reads only what is saved for
+// it: the file's bytes are saved first and the saved path attached
+// (2026-11-23: the composer's attachments did nothing there).
+describe('useComposerActions on a shell that saves what is attached', () => {
+  const composer = (add: (attachment: ComposerAttachment) => void) =>
+    renderHook(() =>
+      useComposerActions({
+        activeSessionId: null,
+        currentCwd: '/data/Files',
+        requestGateway: vi.fn(),
+        scope: {
+          add,
+          remove: vi.fn(() => null),
+          target: 'main',
+          update: vi.fn(() => true),
+          updateIfCurrent: vi.fn(() => true)
+        }
+      })
+    )
+
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'hermesDesktop')
+    clearNotifications()
+    vi.clearAllMocks()
+  })
+
+  it('attaches the path a shell saved a dropped file at', async () => {
+    const saved = '/data/Files/attachments/2026-11-23/report.pdf'
+    const saveDroppedFile = vi.fn(async () => saved)
+    const add = vi.fn<(attachment: ComposerAttachment) => void>()
+    const report = new File(['%PDF-1.7'], 'report.pdf', { type: 'application/pdf' })
+    Object.defineProperty(window, 'hermesDesktop', {
+      configurable: true,
+      value: { getPathForFile: () => '', saveDroppedFile }
+    })
+
+    const { result } = composer(add)
+    let attached = false
+
+    await act(async () => {
+      attached = await result.current.attachDroppedItems([{ file: report, path: '' }])
+    })
+
+    expect(attached).toBe(true)
+    expect(saveDroppedFile).toHaveBeenCalledWith(report)
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'file', path: saved, refText: '@file:attachments/2026-11-23/report.pdf' })
+    )
+  })
+
+  it('says why a dropped file the shell could not save was not attached', async () => {
+    const saveDroppedFile = vi.fn(async () => {
+      throw new Error('It is larger than 100 MB, the most Hermes takes in one file.')
+    })
+
+    const add = vi.fn<(attachment: ComposerAttachment) => void>()
+    Object.defineProperty(window, 'hermesDesktop', {
+      configurable: true,
+      value: { getPathForFile: () => '', saveDroppedFile }
+    })
+
+    const { result } = composer(add)
+    let attached = true
+
+    await act(async () => {
+      attached = await result.current.attachDroppedItems([{ file: new File(['x'], 'huge.mov'), path: '' }])
+    })
+
+    expect(attached).toBe(false)
+    expect(add).not.toHaveBeenCalled()
+    expect($notifications.get().map(n => n.message)).toContain(
+      'Could not attach huge.mov: It is larger than 100 MB, the most Hermes takes in one file.'
+    )
+  })
+
+  it('marks the Attach menu picks as attachments, so a shell may copy them where the agent reads', async () => {
+    const asked: HermesSelectPathsOptions[] = []
+    const saved = '/data/Files/attachments/2026-11-23/Project'
+
+    const selectPaths = vi.fn(async (options?: HermesSelectPathsOptions) => {
+      asked.push(options || {})
+
+      return [saved]
+    })
+
+    const add = vi.fn<(attachment: ComposerAttachment) => void>()
+    Object.defineProperty(window, 'hermesDesktop', { configurable: true, value: { selectPaths } })
+
+    const { result } = composer(add)
+
+    await act(async () => {
+      await result.current.pickContextPaths('file')
+      await result.current.pickContextPaths('folder')
+      await result.current.pickImages()
+    })
+
+    expect(asked.map(o => [o.directories ?? false, o.attach])).toEqual([
+      [false, true],
+      [true, true],
+      [false, true]
+    ])
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'folder', refText: '@folder:attachments/2026-11-23/Project' })
+    )
+  })
+
+  it('leaves a path-less drop unattached, as before, where the shell saves none', async () => {
+    const add = vi.fn<(attachment: ComposerAttachment) => void>()
+    Object.defineProperty(window, 'hermesDesktop', { configurable: true, value: { getPathForFile: () => '' } })
+
+    const { result } = composer(add)
+    let attached = true
+
+    await act(async () => {
+      attached = await result.current.attachDroppedItems([{ file: new File(['x'], 'notes.txt'), path: '' }])
+    })
+
+    expect(attached).toBe(false)
+    expect(add).not.toHaveBeenCalled()
+    expect($notifications.get().map(n => n.message)).toContain('Could not attach notes.txt')
   })
 })
 
