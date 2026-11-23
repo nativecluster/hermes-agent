@@ -52,7 +52,9 @@ export const NATIVE_CLUSTER_SEND = {
   busy: 'Sending… Hermes is busy and takes your message as soon as it can.',
   reconnecting: 'Reconnecting to NativeCluster… (retrying)',
   reconnectingBody: 'Your message is kept, and sent again until Hermes has it.',
-  retryNow: 'Retry now'
+  retryNow: 'Retry now',
+  // A message Hermes had not yet taken when the window closed or reloaded, offered back.
+  restore: 'Restore unsent message'
 }
 
 /** The provider's name in Hermes's error cards: the group's models are

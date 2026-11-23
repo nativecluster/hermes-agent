@@ -1,3 +1,4 @@
+import { onNativeCluster } from '@/lib/native-cluster'
 import type { ComposerAttachment } from '@/store/composer'
 import type { SessionOwnerScope } from '@/store/session-request-router'
 
@@ -140,12 +141,17 @@ export async function listPreparedImageDrafts(target: string, scopeKey: string) 
   return Object.entries(await readJournal()).flatMap(([key, entry]) => {
     const [scope, session, text, , displayKind, fromQueue, submissionId] = JSON.parse(key)
 
+    // On NativeCluster a message is kept for its person until Hermes has it, its words as well as
+    // its images (Pablo, 2026-11-23): one a window closed or reloaded before Hermes's receipt is
+    // offered back, and one this window is still sending is not.
+    const kept = onNativeCluster() ? !owned.has(key) : entry.attachments.some(attachment => attachment.kind === 'image')
+
     // An ordinary draft restores with its own identity, so sending it again is the
     // explicit retry of that entry. Queue and slash submissions own their recovery
     // (historical slash keys omit submissionId; the retained invocation is excluded).
     return scope === scopeKey && session === target && !displayKind && !fromQueue &&
       (!submissionId || submissionId === entry.id) && !String(text).trimStart().startsWith('/') &&
-      !entry.legacyAttempted && entry.attachments.some(attachment => attachment.kind === 'image')
+      !entry.legacyAttempted && kept
       ? [{ key, id: entry.id, text: String(text), attachments: entry.attachments }]
       : []
   })

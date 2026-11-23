@@ -8,8 +8,10 @@
 // sends and waits for a line on stdin, so the test can change the world first.
 // NC_WINDOW_WATCH, a JSON list of words, records which of them the window
 // showed while the message was on its way (seen) and which it still shows a
-// second after the reply (left). A line "press <label>" on stdin, once sent,
-// presses the window's button of that label (pressedAt, ms from the start).
+// second after the reply (left). Lines on stdin once it has sent: "press
+// <label>" presses the window's button of that label (pressedAt, ms from the
+// start), "reload" reloads the window (reloadedAt), and "enter" sends what the
+// new tab's composer holds (enteredAt, and the words it held: entered).
 //
 //   node webkit_window.cjs <fork> <origin> <message file> [wait ms]
 'use strict'
@@ -83,10 +85,23 @@ const message = fs.readFileSync(messageFile, 'utf8')
     const end = Date.now() + Number(waitMs)
     while (Date.now() < end && !out.replied) {
       for (const words of await showing(page)) if (!out.seen.includes(words)) out.seen.push(words)
-      const press = said.length && said[0].startsWith('press ') ? said.shift().slice(6) : null
-      if (press) {
-        await page.getByRole('button', { name: press }).first().click({ timeout: 5000 })
+      const command = said.length ? said.shift() : ''
+      if (command.startsWith('press ')) {
+        await page.getByRole('button', { name: command.slice(6) }).first().click({ timeout: 15000 })
         out.pressedAt = Date.now() - t0
+      } else if (command === 'reload') {
+        await page.reload()
+        // The window brings its tabs back with the first one shown: show the new tab again.
+        await page.getByRole('tab', { name: /untitled session/i }).first().click({ timeout: 60000 })
+        await page.locator('[contenteditable="true"]').nth(1).waitFor({ timeout: 60000 })
+        out.reloadedAt = Date.now() - t0
+      } else if (command === 'enter') {
+        const composer = page.locator('[contenteditable="true"]').nth(1)
+        out.entered = await composer.innerText()
+        await composer.click()
+        await page.keyboard.press('End')
+        await page.keyboard.press('Enter')
+        out.enteredAt = Date.now() - t0
       }
       await page.waitForTimeout(250)
     }

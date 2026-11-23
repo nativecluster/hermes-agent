@@ -75,7 +75,7 @@ def window_hermes(tmp_path: Path):
 def send_in_new_tab(h: Hermes, tmp_path: Path, message: str, *, before_send=None, after_send=None,
                     wait_ms: int = 30000, watch: tuple[str, ...] = ()) -> dict:
     """webkit_window.cjs: a new tab, message pasted and sent; before_send() runs just before Enter,
-    after_send(press) just after it (press(label) presses the window's button); the words in watch,
+    after_send(say) just after it (say("press <label>"), say("reload"), say("enter")); the words in watch,
     the window's notices seen while the message was on its way and left after."""
     node = shutil.which("node")
     assert node, "node drives the window"
@@ -93,11 +93,11 @@ def send_in_new_tab(h: Hermes, tmp_path: Path, message: str, *, before_send=None
         proc.stdin.write("go\n")
         proc.stdin.flush()
     if after_send:
-        def press(label: str) -> None:
-            proc.stdin.write(f"press {label}\n")
+        def say(line: str) -> None:
+            proc.stdin.write(line + "\n")
             proc.stdin.flush()
 
-        after_send(press)
+        after_send(say)
     out, _ = proc.communicate(timeout=wait_ms / 1000 + 180)
     got = json.loads((out.strip().splitlines() or ["{}"])[-1])
     assert "driverError" not in got, got
@@ -159,10 +159,10 @@ def test_retry_now_sends_a_message_waiting_for_hermes_at_once(tmp_path):
             h.tcp_front.stale()
             h.tcp_front.down()
 
-        def back_and_retry(press):
+        def back_and_retry(say):
             time.sleep(25)  # 10 s for the receipt, 5 for the ping, then the waits of 1, 2 and 4 s
             h.tcp_front.up()
-            press("Retry now")
+            say("press Retry now")
 
         got = send_in_new_tab(h, tmp_path, message, before_send=out_of_reach, after_send=back_and_retry,
                               wait_ms=90000, watch=(RECONNECTING, "Retry now"))
@@ -170,4 +170,30 @@ def test_retry_now_sends_a_message_waiting_for_hermes_at_once(tmp_path):
         assert got["seen"] == [RECONNECTING, "Retry now"], got["seen"]
         assert "pressedAt" in got, "Retry now was not there to press"
         assert 0 <= got["submits"][-1]["at"] - got["pressedAt"] < 3000, (got["pressedAt"], got["submits"][-1]["at"])
+        assert got["left"] == []
+
+
+def test_a_message_not_yet_taken_is_kept_through_a_reload_and_sent_once(tmp_path):
+    # The message goes nowhere (its socket stale, Hermes out of reach), and the window reloads before
+    # Hermes has it. The reloaded window offers it back, its words and its identity; sent, it is
+    # admitted once, under the submission_id it first went with.
+    message = long_message()
+    with window_hermes(tmp_path) as h:
+        def out_of_reach():
+            h.tcp_front.stale()
+            h.tcp_front.down()
+
+        def reload_restore_and_send(say):
+            time.sleep(4)
+            h.tcp_front.up()
+            say("reload")
+            say("press Restore unsent message")
+            say("enter")
+
+        got = send_in_new_tab(h, tmp_path, message, before_send=out_of_reach, after_send=reload_restore_and_send,
+                              wait_ms=90000, watch=("Restore unsent message",))
+        admitted_once(h, got, message, offline=True)
+        assert "reloadedAt" in got and "pressedAt" in got and "enteredAt" in got, got
+        assert got["entered"].strip() == message.strip(), "the restored composer did not hold the message"
+        assert got["submits"][-1]["at"] >= got["enteredAt"] - 1000, "the message went before it was restored"
         assert got["left"] == []
