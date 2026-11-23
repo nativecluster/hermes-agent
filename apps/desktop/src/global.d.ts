@@ -355,6 +355,10 @@ declare global {
         callback: (payload: { misspelledWord: string; suggestions: string[] }) => void
       ) => () => void
       saveImageBuffer: (data: ArrayBuffer | Uint8Array, ext: string, name?: string) => Promise<string>
+      /** A dropped file this shell knows no path for (a page in a browser:
+       *  NativeCluster's bridge), saved where the agent can read it; resolves
+       *  to the saved path. Absent in Electron, where every OS drop has one. */
+      saveDroppedFile?: (file: File) => Promise<string>
       /** Crop the in-app browser guest. `rect` is CSS pixels in the page viewport. */
       capturePreview?: (payload: {
         rect?: { height: number; width: number; x: number; y: number }
@@ -1745,6 +1749,11 @@ export interface HermesSelectPathsOptions {
   /** Backend profile that produced defaultPath; Electron uses it for WSL gating. */
   profile?: string
   filters?: Array<{ name: string; extensions: string[] }>
+  /** The pick is for the composer's attachments. A shell whose agent cannot
+   *  read the person's own files by path (NativeCluster's bridge) copies such
+   *  a pick to where it can and answers those paths; a folder picked to work
+   *  in (a project, the working folder) is never copied. Electron ignores it. */
+  attach?: boolean
 }
 
 export interface BackendExit {

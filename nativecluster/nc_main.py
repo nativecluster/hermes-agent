@@ -64,7 +64,10 @@ def page_policy():
     nous = os.environ.get("LB_HERMES_NOUS") != "0"
     frames = "'self' blob: data:" + (" " + SKILLS_HUB if skills else "")
     images = "'self' data: blob:" + (" " + CONNECTOR_LOGOS if nous else "") + (" " + SKILLS_IMAGES if skills else "")
-    connect = "'self'" + (" " + SKILLS_CATALOG if skills else "")
+    # data: reaches no host: an attached image's thumbnail is decoded from its
+    # own data URL (apps/desktop's lib/image-resize.ts fetches it), which
+    # connect-src 'self' refused, leaving the chip blank (2026-11-23).
+    connect = "'self' data:" + (" " + SKILLS_CATALOG if skills else "")
     return ("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; "
             "style-src 'self' 'unsafe-inline'; img-src " + images + "; font-src 'self' data:; "
             "media-src 'self' data: blob:; connect-src " + connect + "; frame-src " + frames + "; "
@@ -74,6 +77,12 @@ TURN_PATH = "/nc/turn"
 # in a terminal of this process's own, which NativeCluster's sandbox allows
 # only to an app the group let in with the terminal item (nc-app.json).
 TERMINAL_PATH = "/nc/terminal"
+# What the person attaches in the window (Files…, Folder…, Images…, Paste
+# image, a file dropped on the message box, a long paste): its bytes, saved
+# in their Files folder where Hermes can read them
+# (hermes_cli/nativecluster_attach.py), since a path elsewhere on the Mac is
+# one the sandbox keeps Hermes from opening.
+ATTACH_PATH = "/nc/attach"
 # A job handed to this computer as the main by its person's own computer
 # (NativeCluster's host, POST /nc/v1/hand; docs/plans/jobs-on-the-main.md).
 HAND_PATH = "/nc/v1/hand"
@@ -513,8 +522,9 @@ class Front:
     socket starts a turn too, but the socket stays open for hours: each
     message must start its own."""
 
-    def __init__(self, app, token, person, page):
+    def __init__(self, app, token, person, page, files=""):
         self.app, self.token, self.person, self.page = app, token.encode(), person, page
+        self.files = files  # the person's Files folder, where what they attach is saved
         self.turn, self.conversation = None, ""
         nc.otherwise_acting_for(lambda: self.turn, lambda: self.conversation)
 
@@ -555,6 +565,10 @@ class Front:
             self._starts_turn(scope, await _conversation_of(receive))
             await send({"type": "http.response.start", "status": 204, "headers": []})
             return await send({"type": "http.response.body", "body": b""})
+        if kind == "http" and path == ATTACH_PATH and self.files:
+            from hermes_cli import nativecluster_attach
+
+            return await nativecluster_attach.answer(scope, receive, send, self.files)
         if kind == "websocket" and path == TERMINAL_PATH:
             return await _terminal(scope, receive, send)
         if kind == "websocket":
@@ -883,8 +897,9 @@ def _serve(launched, token, person, page):
 
     os.environ.setdefault("GATEWAY_ON_ALL_ADAPTERS_DOWN", "stay_alive")
     sock = nc.listen(launched.app_socket)
+    files = os.path.join(launched.data_dir, WORK_FOLDER)
     embedded_gateway.set_listener(
-        sock, lambda api: nc.Gate(Front(api, token, person, page), launched.ticket_key, on_wake=on_wake))
+        sock, lambda api: nc.Gate(Front(api, token, person, page, files), launched.ticket_key, on_wake=on_wake))
     done = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: done.set())

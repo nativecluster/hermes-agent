@@ -33,9 +33,31 @@ function element(tag) {
     setAttribute(k, v) { el.attributes[k] = String(v) },
     getAttribute(k) { return el.attributes[k] },
     addEventListener(type, fn) { (el.listeners[type] = el.listeners[type] || []).push(fn) },
-    click() { (el.listeners.click || []).forEach(fn => fn({ preventDefault() {} })) }
+    click() {
+      if (el.tagName === 'INPUT' && el.attributes.type === 'file') return openPanel(el)
+      ;(el.listeners.click || []).forEach(fn => fn({ preventDefault() {} }))
+    }
   }
   return el
+}
+
+// The Mac's open panel, which the window opens for a page's file input: it
+// picks what the test chose (choose), or is cancelled.
+let chosen = 'cancel'
+function fileOf(spec) {
+  const bytes = spec.b64 ? Buffer.from(spec.b64, 'base64') : Buffer.from(spec.text || '')
+  const f = new File([bytes], spec.name, { type: spec.type || '' })
+  if (spec.relative) Object.defineProperty(f, 'webkitRelativePath', { value: spec.relative })
+  return f
+}
+function openPanel(input) {
+  const picked = chosen
+  chosen = 'cancel'
+  setTimeout(() => {
+    if (picked === 'cancel') return (input.listeners.cancel || []).forEach(fn => fn({}))
+    input.files = picked.map(fileOf)
+    ;(input.listeners.change || []).forEach(fn => fn({}))
+  }, 5)
 }
 const body = element('body')
 globalThis.document = {
@@ -163,7 +185,15 @@ const ops = {
     el.click()
     return { clicked: true }
   },
-  sleep: c => new Promise(resolve => setTimeout(() => resolve({ slept: c.ms }), c.ms))
+  sleep: c => new Promise(resolve => setTimeout(() => resolve({ slept: c.ms }), c.ms)),
+  // What the open panel picks next: files ({name, text | b64, type, relative}), or 'cancel'.
+  choose: c => { chosen = c.files; return { chosen: true } },
+  // One of the bridge's members, as the interface calls it (a {file} argument is a File).
+  bridge: async c => {
+    const args = (c.args || []).map(a => (a && a.file ? fileOf(a.file) : a))
+    const result = await window.hermesDesktop[c.member](...args)
+    return { result: result === undefined ? null : result }
+  }
 }
 
 const readline = require('readline')

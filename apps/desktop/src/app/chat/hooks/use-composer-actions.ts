@@ -93,6 +93,32 @@ export async function resolveImageAttachmentPreview(filePath: string, previewSou
   return attachmentPreviewDataUrl(filePath)
 }
 
+/**
+ * Attach a dropped non-image file by its path on this computer, or, where the
+ * shell knows none (NativeCluster's bridge: a page, whose agent reads only
+ * what is saved for it), by the path the shell saved its bytes at. '' once
+ * attached, else why not, in words. Electron has no saveDroppedFile: an OS
+ * drop there always has a path.
+ */
+async function attachDroppedFileByPath(
+  file: File,
+  filePath: string,
+  attach: (path: string) => boolean
+): Promise<string> {
+  const failure = `Could not attach ${file.name || 'file'}`
+  const save = window.hermesDesktop?.saveDroppedFile
+
+  if (filePath || !save) {
+    return filePath && attach(filePath) ? '' : failure
+  }
+
+  try {
+    return attach(await save(file)) ? '' : failure
+  } catch (err) {
+    return `${failure}: ${err instanceof Error ? err.message : String(err)}`
+  }
+}
+
 export interface DroppedFile {
   /** Browser-native File handle. Absent for in-app drags (e.g. project tree). */
   file?: File
@@ -461,7 +487,8 @@ export function useComposerActions({
       const paths = await selectDesktopPaths({
         title: kind === 'file' ? 'Add files as context' : 'Add folders as context',
         defaultPath: currentCwd || undefined,
-        directories: kind === 'folder'
+        directories: kind === 'folder',
+        attach: true
       })
 
       if (!paths?.length) {
@@ -628,7 +655,8 @@ export function useComposerActions({
           name: t.composer.images,
           extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'tiff']
         }
-      ]
+      ],
+      attach: true
     })
 
     if (!paths?.length) {
@@ -811,13 +839,15 @@ export function useComposerActions({
           continue
         }
 
-        if (filePath && attachContextFilePath(filePath)) {
+        const failure = await attachDroppedFileByPath(file, filePath, attachContextFilePath)
+
+        if (!failure) {
           attached = true
 
           continue
         }
 
-        lastFailure = `Could not attach ${file.name || 'file'}`
+        lastFailure = failure
       }
 
       if (!attached && lastFailure) {
