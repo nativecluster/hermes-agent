@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { PROMPT_SUBMIT_REQUEST_TIMEOUT_MS } from '@/hermes'
 import { $notifications, clearNotifications } from '@/store/notifications'
+import { $gatewayState } from '@/store/session'
 
 import { ACK_TIMEOUT_MS, PING_TIMEOUT_MS, RETRY_WAITS_MS, SENDING_NOTICE_MS, submitPrompt } from './nativecluster-delivery'
 import type { GatewayRequest } from './utils'
@@ -166,4 +167,32 @@ it('a refused message leaves no notice: its error card says why', async () => {
   await vi.advanceTimersByTimeAsync(RETRY_WAITS_MS[0])
   await refused
   expect(shown()).toEqual([])
+})
+
+it('Retry now sends the message again at once', async () => {
+  const g = gateway({ 'prompt.submit': [new Error('Hermes gateway is not connected'), RECEIPT] })
+  const sent = submitPrompt(g.request, PARAMS)
+
+  await vi.advanceTimersByTimeAsync(0)
+  const notice = $notifications.get()[0]
+  expect(notice.action?.label).toBe('Retry now')
+  notice.action!.onClick()
+  await vi.advanceTimersByTimeAsync(0)
+  await expect(sent).resolves.toEqual(RECEIPT)
+  expect(g.calls[1].at - g.calls[0].at).toBe(0)
+})
+
+it("the window's socket opening again sends the message at once", async () => {
+  $gatewayState.set('connecting')
+  const misses = Array.from({ length: 4 }, () => new Error('Hermes gateway is not connected'))
+  const g = gateway({ 'prompt.submit': [...misses, RECEIPT] })
+  const sent = submitPrompt(g.request, PARAMS)
+
+  // Three waits (1, 2 and 4 s) go by; the fourth would last 8 s, but the socket opens after 1.
+  await vi.advanceTimersByTimeAsync(1_000 + 2_000 + 4_000 + 1_000)
+  expect(g.calls).toHaveLength(4)
+  $gatewayState.set('open')
+  await vi.advanceTimersByTimeAsync(0)
+  await expect(sent).resolves.toEqual(RECEIPT)
+  expect(g.calls[4].at - g.calls[3].at).toBe(1_000)
 })

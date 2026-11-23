@@ -8,7 +8,8 @@
 // sends and waits for a line on stdin, so the test can change the world first.
 // NC_WINDOW_WATCH, a JSON list of words, records which of them the window
 // showed while the message was on its way (seen) and which it still shows a
-// second after the reply (left).
+// second after the reply (left). A line "press <label>" on stdin, once sent,
+// presses the window's button of that label (pressedAt, ms from the start).
 //
 //   node webkit_window.cjs <fork> <origin> <message file> [wait ms]
 'use strict'
@@ -21,6 +22,16 @@ const message = fs.readFileSync(messageFile, 'utf8')
 
 ;(async () => {
   const out = { submits: [], answers: [], sockets: 0, pings: 0, pageErrors: [], replied: false, seen: [], left: [] }
+  const said = []
+  let heard = null
+  require('readline').createInterface({ input: process.stdin }).on('line', line => {
+    said.push(line)
+    if (heard) heard()
+  })
+  const nextLine = () => new Promise(resolve => {
+    if (said.length) return resolve(said.shift())
+    heard = () => { heard = null; resolve(said.shift()) }
+  })
   const watch = JSON.parse(process.env.NC_WINDOW_WATCH || '[]')
   const showing = async page => {
     const text = await page.locator('body').innerText()
@@ -66,12 +77,17 @@ const message = fs.readFileSync(messageFile, 'utf8')
     }, message)
     if (process.env.NC_WINDOW_HOLD === '1') {
       console.log(JSON.stringify({ event: 'ready' }))
-      await new Promise(resolve => process.stdin.once('data', resolve))
+      await nextLine()
     }
     await page.keyboard.press('Enter')
     const end = Date.now() + Number(waitMs)
     while (Date.now() < end && !out.replied) {
       for (const words of await showing(page)) if (!out.seen.includes(words)) out.seen.push(words)
+      const press = said.length && said[0].startsWith('press ') ? said.shift().slice(6) : null
+      if (press) {
+        await page.getByRole('button', { name: press }).first().click({ timeout: 5000 })
+        out.pressedAt = Date.now() - t0
+      }
       await page.waitForTimeout(250)
     }
     await page.waitForTimeout(1000)

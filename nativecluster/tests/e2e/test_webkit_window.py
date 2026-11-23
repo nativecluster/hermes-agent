@@ -22,6 +22,7 @@ import os
 import shutil
 import sqlite3
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -71,10 +72,11 @@ def window_hermes(tmp_path: Path):
         h.stop()
 
 
-def send_in_new_tab(h: Hermes, tmp_path: Path, message: str, *, before_send=None, wait_ms: int = 30000,
-                    watch: tuple[str, ...] = ()) -> dict:
-    """webkit_window.cjs: a new tab, message pasted and sent; before_send() runs just before Enter;
-    the words in watch, the window's notices seen while the message was on its way and left after."""
+def send_in_new_tab(h: Hermes, tmp_path: Path, message: str, *, before_send=None, after_send=None,
+                    wait_ms: int = 30000, watch: tuple[str, ...] = ()) -> dict:
+    """webkit_window.cjs: a new tab, message pasted and sent; before_send() runs just before Enter,
+    after_send(press) just after it (press(label) presses the window's button); the words in watch,
+    the window's notices seen while the message was on its way and left after."""
     node = shutil.which("node")
     assert node, "node drives the window"
     (tmp_path / "message.txt").write_text(message, encoding="utf-8")
@@ -90,14 +92,22 @@ def send_in_new_tab(h: Hermes, tmp_path: Path, message: str, *, before_send=None
         before_send()
         proc.stdin.write("go\n")
         proc.stdin.flush()
+    if after_send:
+        def press(label: str) -> None:
+            proc.stdin.write(f"press {label}\n")
+            proc.stdin.flush()
+
+        after_send(press)
     out, _ = proc.communicate(timeout=wait_ms / 1000 + 180)
     got = json.loads((out.strip().splitlines() or ["{}"])[-1])
     assert "driverError" not in got, got
     return got
 
 
-def admitted_once(h: Hermes, got: dict, message: str) -> None:
-    assert got["pageErrors"] == [], got["pageErrors"]
+def admitted_once(h: Hermes, got: dict, message: str, *, offline: bool = False) -> None:
+    # While Hermes is out of reach, the window's own polls fail as WebKit's fetch does ("Load failed").
+    errors = [e for e in got["pageErrors"] if not (offline and e.endswith("TypeError: Load failed"))]
+    assert errors == [], got["pageErrors"]
     assert got["submits"], "the window never sent the message"
     # Every word as pasted (the window trims the message's ends, as it trims every message).
     assert {s["text"] for s in got["submits"]} == {message.strip()}
@@ -137,3 +147,27 @@ def test_a_message_sent_on_a_socket_gone_stale_goes_again_on_a_new_one_and_is_ta
         assert 10000 <= last["at"] - first["at"] < 30000, (first["at"], last["at"])
         assert got["seen"] == [SENDING, RECONNECTING], got["seen"]
         assert got["left"] == [], "the window still says the message is on its way"
+
+
+def test_retry_now_sends_a_message_waiting_for_hermes_at_once(tmp_path):
+    # Hermes out of reach: the message goes nowhere, the window cannot reconnect, and it waits ever
+    # longer to send again (1, 2, 4, then 8 s). Hermes back, Retry now sends it at once, where the
+    # window would have waited out its 8 s.
+    message = long_message()
+    with window_hermes(tmp_path) as h:
+        def out_of_reach():
+            h.tcp_front.stale()
+            h.tcp_front.down()
+
+        def back_and_retry(press):
+            time.sleep(25)  # 10 s for the receipt, 5 for the ping, then the waits of 1, 2 and 4 s
+            h.tcp_front.up()
+            press("Retry now")
+
+        got = send_in_new_tab(h, tmp_path, message, before_send=out_of_reach, after_send=back_and_retry,
+                              wait_ms=90000, watch=(RECONNECTING, "Retry now"))
+        admitted_once(h, got, message, offline=True)
+        assert got["seen"] == [RECONNECTING, "Retry now"], got["seen"]
+        assert "pressedAt" in got, "Retry now was not there to press"
+        assert 0 <= got["submits"][-1]["at"] - got["pressedAt"] < 3000, (got["pressedAt"], got["submits"][-1]["at"])
+        assert got["left"] == []

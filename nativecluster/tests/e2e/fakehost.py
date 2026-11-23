@@ -469,6 +469,8 @@ class TcpFront:
         self.lock = threading.Lock()
         # Each open connection's: set, what the window sends on it reaches no one (stale()).
         self._open: list[threading.Event] = []
+        # While set, a new connection is closed at once: Hermes out of reach (down(), up()).
+        self._down = threading.Event()
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.sock.bind(("127.0.0.1", 0))
@@ -485,6 +487,13 @@ class TcpFront:
             for gone in self._open:
                 gone.set()
 
+    def down(self) -> None:
+        """Hermes out of reach: every new connection is closed at once, until up()."""
+        self._down.set()
+
+    def up(self) -> None:
+        self._down.clear()
+
     def close(self) -> None:
         self._stop.set()
         try:
@@ -498,6 +507,9 @@ class TcpFront:
                 conn, _ = self.sock.accept()
             except OSError:
                 return
+            if self._down.is_set():
+                conn.close()
+                continue
             threading.Thread(target=self._pass_on, args=(conn,), daemon=True).start()
 
     def _pass_on(self, client: socket.socket) -> None:

@@ -2,6 +2,7 @@ import { PROMPT_SUBMIT_REQUEST_TIMEOUT_MS } from '@/hermes'
 import { NATIVE_CLUSTER_SEND, onNativeCluster } from '@/lib/native-cluster'
 import { activeGateway } from '@/store/gateway'
 import { dismissNotification, notify } from '@/store/notifications'
+import { $gatewayState } from '@/store/session'
 
 import type { GatewayRequest } from './utils'
 
@@ -23,8 +24,9 @@ import type { GatewayRequest } from './utils'
  * window's error card, as before.
  *
  * The person sees where the message is, never a spinner alone: Sending… once it takes longer than
- * a moment, Reconnecting to NativeCluster… (retrying) while it waits to go again, and nothing once
- * Hermes has it.
+ * a moment, Reconnecting to NativeCluster… (retrying) while it waits to go again, with Retry now,
+ * and nothing once Hermes has it. Retry now, or the window's socket opening again, ends the wait
+ * at once.
  */
 export const ACK_TIMEOUT_MS = 10_000
 export const SENDING_NOTICE_MS = 2_000
@@ -67,8 +69,6 @@ export interface Delivery<T> {
   dropSocket: () => void
 }
 
-const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
-
 export async function deliver<T>({ id, send, socketAnswers, dropSocket }: Delivery<T>): Promise<T> {
   const notice = new SendNotice(id)
 
@@ -93,8 +93,8 @@ export async function deliver<T>({ id, send, socketAnswers, dropSocket }: Delive
           dropSocket()
         }
 
-        notice.show('warning', NATIVE_CLUSTER_SEND.reconnectingBody, NATIVE_CLUSTER_SEND.reconnecting)
-        await pause(RETRY_WAITS_MS[Math.min(misses, RETRY_WAITS_MS.length - 1)])
+        notice.reconnecting()
+        await notice.wait(RETRY_WAITS_MS[Math.min(misses, RETRY_WAITS_MS.length - 1)])
         misses += 1
       }
     }
@@ -103,24 +103,56 @@ export async function deliver<T>({ id, send, socketAnswers, dropSocket }: Delive
   }
 }
 
-/** One send's toast, until Hermes has the message or refuses it. */
+/** One send's toast, until Hermes has the message or refuses it, and its wait to go again. */
 class SendNotice {
   private readonly key: string
   private readonly sending: ReturnType<typeof setTimeout>
+  private readonly offState: () => void
+  private wake: (() => void) | null = null
 
   constructor(id: string) {
     this.key = `nativecluster-send:${id}`
     this.sending = setTimeout(() => this.show('info', NATIVE_CLUSTER_SEND.sending), SENDING_NOTICE_MS)
+    this.offState = $gatewayState.listen(state => {
+      if (state === 'open') {
+        this.wake?.()
+      }
+    })
   }
 
-  show(kind: 'info' | 'warning', text: string, title?: string) {
+  show(kind: 'info' | 'warning', text: string, title?: string, retry = false) {
     clearTimeout(this.sending)
     // Persistent: another send's start clears the window's notices, never this one.
-    notify({ id: this.key, kind, title, message: text, durationMs: 0, persistent: true })
+    notify({
+      id: this.key,
+      kind,
+      title,
+      message: text,
+      durationMs: 0,
+      persistent: true,
+      ...(retry && { action: { label: NATIVE_CLUSTER_SEND.retryNow, onClick: () => this.wake?.() } })
+    })
+  }
+
+  reconnecting() {
+    this.show('warning', NATIVE_CLUSTER_SEND.reconnectingBody, NATIVE_CLUSTER_SEND.reconnecting, true)
+  }
+
+  wait(ms: number): Promise<void> {
+    return new Promise(resolve => {
+      const timer = setTimeout(() => this.wake?.(), ms)
+
+      this.wake = () => {
+        clearTimeout(timer)
+        this.wake = null
+        resolve()
+      }
+    })
   }
 
   done() {
     clearTimeout(this.sending)
+    this.offState()
     dismissNotification(this.key)
   }
 }
