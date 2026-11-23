@@ -71,12 +71,14 @@ def window_hermes(tmp_path: Path):
         h.stop()
 
 
-def send_in_new_tab(h: Hermes, tmp_path: Path, message: str, *, before_send=None, wait_ms: int = 30000) -> dict:
-    """webkit_window.cjs: a new tab, message pasted and sent; before_send() runs just before Enter."""
+def send_in_new_tab(h: Hermes, tmp_path: Path, message: str, *, before_send=None, wait_ms: int = 30000,
+                    watch: tuple[str, ...] = ()) -> dict:
+    """webkit_window.cjs: a new tab, message pasted and sent; before_send() runs just before Enter;
+    the words in watch, the window's notices seen while the message was on its way and left after."""
     node = shutil.which("node")
     assert node, "node drives the window"
     (tmp_path / "message.txt").write_text(message, encoding="utf-8")
-    env = dict(os.environ, NC_WINDOW_HOLD="1" if before_send else "0")
+    env = dict(os.environ, NC_WINDOW_HOLD="1" if before_send else "0", NC_WINDOW_WATCH=json.dumps(list(watch)))
     proc = subprocess.Popen(
         [node, str(Path(__file__).with_name("webkit_window.cjs")), str(FORK), h.tcp_front.origin,
          str(tmp_path / "message.txt"), str(wait_ms)],
@@ -114,17 +116,24 @@ def test_a_long_message_in_a_new_tab_is_admitted_once_in_webkit(tmp_path):
         assert got["answers"] and all("admission_id" in a for a in got["answers"]), got["answers"]
 
 
+SENDING = "Sending…"
+RECONNECTING = "Reconnecting to NativeCluster… (retrying)"
+
+
 def test_a_message_sent_on_a_socket_gone_stale_goes_again_on_a_new_one_and_is_taken_once(tmp_path):
     # The window's socket stays open, but what it sends reaches no one (its other end stopped
     # reading). The message goes, unanswered; its acknowledgement is waited for, the socket asked
     # whether it still answers (it does not), dropped, the window reconnects, and the same message
-    # goes again on the new socket: admitted once, answered.
+    # goes again on the new socket: admitted once, answered. The window says so all along.
     message = long_message()
     with window_hermes(tmp_path) as h:
-        got = send_in_new_tab(h, tmp_path, message, before_send=h.tcp_front.stale, wait_ms=90000)
+        got = send_in_new_tab(h, tmp_path, message, before_send=h.tcp_front.stale, wait_ms=90000,
+                              watch=(SENDING, RECONNECTING))
         admitted_once(h, got, message)
         first, last = got["submits"][0], got["submits"][-1]
         assert len(got["submits"]) >= 2 and got["sockets"] >= 2, got
         assert got["pings"] >= 1, "the window never asked whether its socket answered"
         # Waited for its acknowledgement (10 s), then the ping (5 s), not for the heartbeat's 45 s.
         assert 10000 <= last["at"] - first["at"] < 30000, (first["at"], last["at"])
+        assert got["seen"] == [SENDING, RECONNECTING], got["seen"]
+        assert got["left"] == [], "the window still says the message is on its way"

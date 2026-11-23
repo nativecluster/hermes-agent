@@ -6,6 +6,9 @@
 // the chat sockets it opened, its pings, the page's errors, and whether the
 // reply came. With NC_WINDOW_HOLD=1 it prints {"event": "ready"} before it
 // sends and waits for a line on stdin, so the test can change the world first.
+// NC_WINDOW_WATCH, a JSON list of words, records which of them the window
+// showed while the message was on its way (seen) and which it still shows a
+// second after the reply (left).
 //
 //   node webkit_window.cjs <fork> <origin> <message file> [wait ms]
 'use strict'
@@ -17,7 +20,12 @@ const { webkit } = require(path.join(fork, 'node_modules', 'playwright-core'))
 const message = fs.readFileSync(messageFile, 'utf8')
 
 ;(async () => {
-  const out = { submits: [], answers: [], sockets: 0, pings: 0, pageErrors: [], replied: false }
+  const out = { submits: [], answers: [], sockets: 0, pings: 0, pageErrors: [], replied: false, seen: [], left: [] }
+  const watch = JSON.parse(process.env.NC_WINDOW_WATCH || '[]')
+  const showing = async page => {
+    const text = await page.locator('body').innerText()
+    return watch.filter(words => text.includes(words))
+  }
   const t0 = Date.now()
   const browser = await webkit.launch({ headless: true })
   try {
@@ -62,7 +70,12 @@ const message = fs.readFileSync(messageFile, 'utf8')
     }
     await page.keyboard.press('Enter')
     const end = Date.now() + Number(waitMs)
-    while (Date.now() < end && !out.replied) await page.waitForTimeout(250)
+    while (Date.now() < end && !out.replied) {
+      for (const words of await showing(page)) if (!out.seen.includes(words)) out.seen.push(words)
+      await page.waitForTimeout(250)
+    }
+    await page.waitForTimeout(1000)
+    out.left = await showing(page)
   } finally {
     await browser.close()
   }

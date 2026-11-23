@@ -262,12 +262,12 @@ class Hermes:
     def window(self) -> Window:
         return Window(self)
 
-    def browser_window(self, ack_ms: int = 0) -> NodeWindow:
+    def browser_window(self) -> NodeWindow:
         """The window as Hermes's interface holds it: nc-bridge.js in a page
         served from the front, with the page's WebSocket and fetch."""
         if self.tcp_front is None:
             self.tcp_front = TcpFront(self.front, self.app_socket)
-        w = NodeWindow(self.tcp_front.origin, ack_ms)
+        w = NodeWindow(self.tcp_front.origin)
         self.node_windows.append(w)
         return w
 
@@ -352,14 +352,13 @@ def lanes_of(waits: list[dict]) -> list[str]:
 class NodeWindow:
     """window.js in node: the real bridge, driven one command at a time."""
 
-    def __init__(self, origin: str, ack_ms: int = 0) -> None:
+    def __init__(self, origin: str) -> None:
         node = shutil.which("node")
-        env = dict(os.environ, NC_SUBMIT_ACK_MS=str(ack_ms)) if ack_ms else None
         if not node:
             raise RuntimeError("node runs the window's bridge in these tests")
         self.proc = subprocess.Popen(
             [node, str(Path(__file__).with_name("window.js")), str(FORK / "nativecluster" / "nc-bridge.js"), origin],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
         self._lines: queue.Queue[str] = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
 

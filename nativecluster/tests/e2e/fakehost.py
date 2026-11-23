@@ -466,10 +466,8 @@ class TcpFront:
     def __init__(self, front: Front, app_socket: str) -> None:
         self.front, self.app_socket = front, app_socket
         self.paths: list[str] = []
-        # While set, what the window sends on a connection already open reaches no one (a socket
-        # the window still holds open after the other end stopped reading it).
-        self.swallow = threading.Event()
         self.lock = threading.Lock()
+        # Each open connection's: set, what the window sends on it reaches no one (stale()).
         self._open: list[threading.Event] = []
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -533,18 +531,18 @@ class TcpFront:
             client.close()
             app.close()
             return
-        _pipe(client, app, (self.swallow, gone))
+        _pipe(client, app, gone)
 
 
-def _pipe(a: socket.socket, b: socket.socket, drops: tuple[threading.Event, ...] = ()) -> None:
-    """Bytes both ways until either end closes; a's, while any of drops is set, to no one."""
-    def one_way(src: socket.socket, dst: socket.socket, drop: tuple[threading.Event, ...] = ()) -> None:
+def _pipe(a: socket.socket, b: socket.socket, gone: Optional[threading.Event] = None) -> None:
+    """Bytes both ways until either end closes; a's, once gone is set, to no one."""
+    def one_way(src: socket.socket, dst: socket.socket, drop: Optional[threading.Event] = None) -> None:
         try:
             while True:
                 data = src.recv(65536)
                 if not data:
                     break
-                if any(d.is_set() for d in drop):
+                if drop is not None and drop.is_set():
                     continue
                 dst.sendall(data)
         except OSError:
@@ -557,7 +555,7 @@ def _pipe(a: socket.socket, b: socket.socket, drops: tuple[threading.Event, ...]
 
     t = threading.Thread(target=one_way, args=(b, a), daemon=True)
     t.start()
-    one_way(a, b, drops)
+    one_way(a, b, gone)
     t.join(timeout=5)
     a.close()
     b.close()

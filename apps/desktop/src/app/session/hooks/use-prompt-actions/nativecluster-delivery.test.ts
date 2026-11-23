@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { PROMPT_SUBMIT_REQUEST_TIMEOUT_MS } from '@/hermes'
+import { $notifications, clearNotifications } from '@/store/notifications'
 
-import { ACK_TIMEOUT_MS, PING_TIMEOUT_MS, RETRY_WAITS_MS, submitPrompt } from './nativecluster-delivery'
+import { ACK_TIMEOUT_MS, PING_TIMEOUT_MS, RETRY_WAITS_MS, SENDING_NOTICE_MS, submitPrompt } from './nativecluster-delivery'
 import type { GatewayRequest } from './utils'
 
 const invalidate = vi.fn()
@@ -44,7 +45,11 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  $notifications.set([])
 })
+
+/** What the window says about the send now: each notice's kind, title and words. */
+const shown = () => $notifications.get().map(n => [n.kind, n.title ?? null, n.message])
 
 it('an ignored acknowledgement is sent again, the same message under the same submission id', async () => {
   const g = gateway({ 'prompt.submit': [timedOut(), RECEIPT], 'gateway.ping': [{ ok: true }] })
@@ -103,4 +108,62 @@ it("off NativeCluster prompt.submit goes once, with Hermes's own deadline", asyn
 
   await expect(submitPrompt(g.request, PARAMS)).rejects.toThrow('request timed out')
   expect(g.calls.map(c => [c.method, c.timeoutMs])).toEqual([['prompt.submit', PROMPT_SUBMIT_REQUEST_TIMEOUT_MS]])
+})
+
+it('a message Hermes takes at once shows nothing', async () => {
+  const g = gateway({ 'prompt.submit': [RECEIPT] })
+
+  await expect(submitPrompt(g.request, PARAMS)).resolves.toEqual(RECEIPT)
+  await vi.advanceTimersByTimeAsync(SENDING_NOTICE_MS * 2)
+  expect(shown()).toEqual([])
+})
+
+it('a message Hermes has not taken within a moment says Sending…, until Hermes has it', async () => {
+  let admit!: (value: unknown) => void
+  const g = gateway({ 'prompt.submit': [() => new Promise(resolve => { admit = resolve })] })
+  const sent = submitPrompt(g.request, PARAMS)
+
+  await vi.advanceTimersByTimeAsync(SENDING_NOTICE_MS - 1)
+  expect(shown()).toEqual([])
+  await vi.advanceTimersByTimeAsync(1)
+  expect(shown()).toEqual([['info', null, 'Sending…']])
+  // Another send's start clears the window's notices; this one stays while it is owed.
+  clearNotifications()
+  expect(shown()).toEqual([['info', null, 'Sending…']])
+  admit(RECEIPT)
+  await expect(sent).resolves.toEqual(RECEIPT)
+  expect(shown()).toEqual([])
+})
+
+it('a busy Hermes, and a send waiting to go again, are said so, and the words go once Hermes has it', async () => {
+  let admit!: (value: unknown) => void
+
+  const g = gateway({
+    'prompt.submit': [timedOut(), new Error('Hermes gateway connection closed'), () => new Promise(resolve => { admit = resolve })],
+    'gateway.ping': [{ ok: true }]
+  })
+
+  const seen: unknown[] = []
+  const off = $notifications.subscribe(() => seen.push(...shown()))
+  const sent = submitPrompt(g.request, PARAMS)
+
+  await vi.advanceTimersByTimeAsync(RETRY_WAITS_MS[0])
+  expect(seen).toContainEqual(['info', null, 'Sending… Hermes is busy and takes your message as soon as it can.'])
+  expect(shown()).toEqual([
+    ['warning', 'Reconnecting to NativeCluster… (retrying)', 'Your message is kept, and sent again until Hermes has it.']
+  ])
+  admit(RECEIPT)
+  await expect(sent).resolves.toEqual(RECEIPT)
+  expect(shown()).toEqual([])
+  off()
+})
+
+it('a refused message leaves no notice: its error card says why', async () => {
+  const g = gateway({ 'prompt.submit': [new Error('Hermes gateway connection closed'), new Error('permission_denied')] })
+  const sent = submitPrompt(g.request, PARAMS)
+  const refused = expect(sent).rejects.toThrow('permission_denied')
+
+  await vi.advanceTimersByTimeAsync(RETRY_WAITS_MS[0])
+  await refused
+  expect(shown()).toEqual([])
 })

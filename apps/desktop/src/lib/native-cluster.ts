@@ -45,6 +45,15 @@ export const NATIVE_CLUSTER_COPY = {
   signInLater: 'Nous can’t be reached now: I’ll sign in later'
 }
 
+/** What the window says while a message is on its way to Hermes and Hermes
+ *  has not yet said it has it (use-prompt-actions/nativecluster-delivery.ts). */
+export const NATIVE_CLUSTER_SEND = {
+  sending: 'Sending…',
+  busy: 'Sending… Hermes is busy and takes your message as soon as it can.',
+  reconnecting: 'Reconnecting to NativeCluster… (retrying)',
+  reconnectingBody: 'Your message is kept, and sent again until Hermes has it.'
+}
+
 /** The provider's name in Hermes's error cards: the group's models are
  *  NativeCluster's, never "the AI service". */
 export const NATIVE_CLUSTER_PROVIDER = 'NativeCluster'

@@ -1,6 +1,7 @@
 import { PROMPT_SUBMIT_REQUEST_TIMEOUT_MS } from '@/hermes'
-import { onNativeCluster } from '@/lib/native-cluster'
+import { NATIVE_CLUSTER_SEND, onNativeCluster } from '@/lib/native-cluster'
 import { activeGateway } from '@/store/gateway'
+import { dismissNotification, notify } from '@/store/notifications'
 
 import type { GatewayRequest } from './utils'
 
@@ -20,8 +21,13 @@ import type { GatewayRequest } from './utils'
  * submission_id, which Hermes admits once (its admission's key is the person, the session and that
  * id: hermes_state_runtime.admit_session_input). A refusal is Hermes's answer: it goes on to the
  * window's error card, as before.
+ *
+ * The person sees where the message is, never a spinner alone: Sending… once it takes longer than
+ * a moment, Reconnecting to NativeCluster… (retrying) while it waits to go again, and nothing once
+ * Hermes has it.
  */
 export const ACK_TIMEOUT_MS = 10_000
+export const SENDING_NOTICE_MS = 2_000
 export const PING_TIMEOUT_MS = 5_000
 export const RETRY_WAITS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000]
 
@@ -43,6 +49,7 @@ export function submitPrompt<T>(requestGateway: GatewayRequest, params: Record<s
   }
 
   return deliver<T>({
+    id: String(params.submission_id ?? params.input_id ?? ''),
     send: timeoutMs => requestGateway<T>('prompt.submit', params, timeoutMs),
     socketAnswers: () => requestGateway('gateway.ping', {}, PING_TIMEOUT_MS).then(
       () => true,
@@ -54,6 +61,7 @@ export function submitPrompt<T>(requestGateway: GatewayRequest, params: Record<s
 }
 
 export interface Delivery<T> {
+  id: string
   send: (timeoutMs: number) => Promise<T>
   socketAnswers: () => Promise<boolean>
   dropSocket: () => void
@@ -61,27 +69,58 @@ export interface Delivery<T> {
 
 const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
-export async function deliver<T>({ send, socketAnswers, dropSocket }: Delivery<T>): Promise<T> {
-  for (let misses = 0; ; ) {
-    try {
-      return await send(ACK_TIMEOUT_MS)
-    } catch (error) {
-      if (!sentWithoutVerdict(error)) {
-        throw error
+export async function deliver<T>({ id, send, socketAnswers, dropSocket }: Delivery<T>): Promise<T> {
+  const notice = new SendNotice(id)
+
+  try {
+    for (let misses = 0; ; ) {
+      try {
+        return await send(ACK_TIMEOUT_MS)
+      } catch (error) {
+        if (!sentWithoutVerdict(error)) {
+          throw error
+        }
+
+        const unanswered = /request timed out/i.test(message(error))
+
+        if (unanswered && (await socketAnswers())) {
+          notice.show('info', NATIVE_CLUSTER_SEND.busy)
+
+          continue
+        }
+
+        if (unanswered) {
+          dropSocket()
+        }
+
+        notice.show('warning', NATIVE_CLUSTER_SEND.reconnectingBody, NATIVE_CLUSTER_SEND.reconnecting)
+        await pause(RETRY_WAITS_MS[Math.min(misses, RETRY_WAITS_MS.length - 1)])
+        misses += 1
       }
-
-      const unanswered = /request timed out/i.test(message(error))
-
-      if (unanswered && (await socketAnswers())) {
-        continue
-      }
-
-      if (unanswered) {
-        dropSocket()
-      }
-
-      await pause(RETRY_WAITS_MS[Math.min(misses, RETRY_WAITS_MS.length - 1)])
-      misses += 1
     }
+  } finally {
+    notice.done()
+  }
+}
+
+/** One send's toast, until Hermes has the message or refuses it. */
+class SendNotice {
+  private readonly key: string
+  private readonly sending: ReturnType<typeof setTimeout>
+
+  constructor(id: string) {
+    this.key = `nativecluster-send:${id}`
+    this.sending = setTimeout(() => this.show('info', NATIVE_CLUSTER_SEND.sending), SENDING_NOTICE_MS)
+  }
+
+  show(kind: 'info' | 'warning', text: string, title?: string) {
+    clearTimeout(this.sending)
+    // Persistent: another send's start clears the window's notices, never this one.
+    notify({ id: this.key, kind, title, message: text, durationMs: 0, persistent: true })
+  }
+
+  done() {
+    clearTimeout(this.sending)
+    dismissNotification(this.key)
   }
 }
