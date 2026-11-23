@@ -103,6 +103,9 @@ class FakeHost:
         self.seat_windows: dict[str, int] = {}
         self.replies: list[Reply] = []
         self.default_reply = Reply()
+        # When set, the answer for a chat call it returns a Reply for (by the call's body), before
+        # the queue: a refusal of every call that carries the person's message, say.
+        self.reply_for: Optional[Callable[[dict], Optional[Reply]]] = None
         self.model_started = threading.Event()
         # While set, the models route hangs (a host busy asking a lent Mac that does not answer)
         # until it is cleared; the kit gives up on it after its own timeout.
@@ -325,7 +328,7 @@ class _Handler(BaseHTTPRequestHandler):
         with h.lock:
             h.model_bodies.append(call)
         h.model_started.set()
-        r = h._next_reply()
+        r = (h.reply_for(call) if h.reply_for else None) or h._next_reply()
         # A silent model: nothing at all, not even the answer's head, until
         # the silence ends or the caller goes.
         end = time.time() + r.silence

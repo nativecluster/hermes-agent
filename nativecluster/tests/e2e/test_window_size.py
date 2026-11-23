@@ -67,17 +67,35 @@ def test_each_turn_runs_in_the_window_the_host_names_whatever_was_pinned(start_h
     assert _config(h)["model"]["context_length"] == SERVED, "Settings → Model shows it"
 
 
-# What the host says, from NativeCluster 0.4.23, of a prompt longer than the window of the computer
-# the call would run on: OpenAI's code, in words that name no window.
-TOO_LONG = "This conversation no longer fits on the computer that runs qwen3.8:27b now."
 # A long earlier conversation, for there to be something to condense.
 EARLIER = 24
 LONG = " ".join(["The quarterly figures for the northern region were reviewed line by line."] * 160)
+ASK = "Now sum it all up."
 
 
-def test_a_prompt_the_host_refuses_as_too_long_is_condensed_and_sent_again(start_hermes):
+def _past_window(prompt, holds, computer="Eder's Mac Studio"):
+    """What the host says, from NativeCluster 0.4.23, of a prompt longer than the window of the
+    computer the call would run on (host/host/line.go pastWindowWords), with OpenAI's code."""
     from .fakehost import too_long
 
+    return too_long(f"This call's prompt is {prompt:,} tokens, more than the {holds:,} tokens {MODEL} holds on "
+                    f"{computer}: shorten it to the window NativeCluster's models route names for its task.")
+
+
+def _asks(bodies):
+    """The model calls that carry the person's message (the turn's own, not the condensing's)."""
+    out = []
+    for body in bodies:
+        last = (body.get("messages") or [{}])[-1]
+        content = last.get("content")
+        text = content if isinstance(content, str) else " ".join(
+            part.get("text", "") for part in content or [] if isinstance(part, dict))
+        if last.get("role") == "user" and text.strip().endswith(ASK):
+            out.append(body)
+    return out
+
+
+def _long_conversation(start_hermes):
     h = start_hermes()
     w = h.browser_window()
     w.do("open")
@@ -85,13 +103,41 @@ def test_a_prompt_the_host_refuses_as_too_long_is_condensed_and_sent_again(start
     for i in range(EARLIER):
         w.submit(sid, f"Part {i + 1}. {LONG}")
         w.reply(sid)
-    refused_at = len(h.host.model_bodies)
-    h.host.queue(too_long(TOO_LONG))
-    w.submit(sid, "Now sum it all up.")
+    return h, w, sid
+
+
+def test_a_refusal_past_the_window_is_condensed_to_the_window_read_afresh_and_sent_again_once(start_hermes):
+    h, w, sid = _long_conversation(start_hermes)
+    started = len(h.host.model_bodies)
+    refused = []
+
+    def refuse_first(call):
+        # The call is refused as past the window of the computer it would run on, and the models route
+        # names that window now (98,304), where the kit's answer, kept a minute, still says 262,144.
+        if refused or not _asks([call]):
+            return None
+        refused.append(call)
+        h.host.windows[MODEL] = SERVED
+        return _past_window(300000, 131072)
+
+    h.host.reply_for = refuse_first
+    w.submit(sid, ASK)
     reply = w.reply(sid)
     assert "Hello from the group's model." in reply["params"]["payload"]["text"], h.tail(200)
-    bodies = h.host.model_bodies[refused_at:]
-    refused, sent_again = bodies[0], bodies[-1]
-    assert len(str(sent_again["messages"])) < len(str(refused["messages"])) / 2, "the conversation was condensed"
-    assert sent_again["messages"][-1]["content"].endswith("Now sum it all up.") or \
-        "Now sum it all up." in str(sent_again["messages"][-1]), "the person's message is still the one answered"
+    asks = _asks(h.host.model_bodies[started:])
+    assert len(asks) == 2, "refused, then condensed and sent again once"
+    assert len(str(asks[1]["messages"])) < len(str(asks[0]["messages"])) / 2, "the conversation was condensed"
+    # The window the models route names now, read afresh: not the kit's kept 262,144 nor the words' 131,072.
+    assert reply["params"]["payload"]["usage"]["context_max"] == SERVED
+    assert f"{MODEL}@http://models.nativecluster.invalid/v1 -> 98,304 tokens" in h.hermes_log("agent.log")
+
+
+def test_a_conversation_still_past_the_window_after_condensing_ends_in_words(start_hermes):
+    h, w, sid = _long_conversation(start_hermes)
+    started = len(h.host.model_bodies)
+    h.host.reply_for = lambda call: _past_window(300000, 262144) if _asks([call]) else None
+    w.submit(sid, ASK)
+    text = w.reply(sid)["params"]["payload"]["text"]
+    assert "still longer than" in text and "even after Hermes condensed it" in text, text
+    assert "num_ctx" not in text
+    assert len(_asks(h.host.model_bodies[started:])) == 2, "condensed and sent again once, never again"

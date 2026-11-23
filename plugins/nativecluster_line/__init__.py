@@ -12,14 +12,17 @@ agent/turn_failure_copy.py's nonretryable_copy says instead of its own copy
 about a provider). ``nc_no_origin`` (a call from no person's request) is
 final too.
 
-The host refuses a prompt longer than the window of the computer it would run
-on with a 400 whose code is OpenAI's ``context_length_exceeded``, in plain
-words that need not name the window (NativeCluster 0.4.23; the kit says an
-engine's own refusal in the same code). Hermes reads a 400 by its words alone,
-and words outside its list of overflow phrases made it a malformed request:
-the turn ended. This hook makes it what the code says, a context overflow, so
-Hermes condenses the conversation and sends it again, as compression does for
-any over-long context. Any other error is Hermes's own to classify.
+A prompt longer than the window of the computer a call would run on is
+refused with a 400: from NativeCluster 0.4.23 in the host's words with
+OpenAI's code ``context_length_exceeded`` ("This call's prompt is 300,000
+tokens, more than the 262,144 tokens ... holds on ..."), before it in the
+engine's words with no code ("prompt is N tokens but the context holds M;
+raise num_ctx ..."; hermes_cli/nativecluster_models.py). Hermes reads a 400 by
+its words alone, and neither shape is in its list of overflow phrases: it took
+them for a malformed request, and the turn ended. This hook makes both a
+context overflow, so Hermes condenses the conversation to the window the host
+names and sends it again, once (agent/turn_overflow.py). Any other error is
+Hermes's own to classify.
 """
 
 from __future__ import annotations
@@ -42,13 +45,16 @@ def _words(error_body: Any) -> str:
     return words.strip() if isinstance(words, str) else ""
 
 
-def classify(*, error_code: str = "", error_body: Any = None, **_: Any) -> Optional[Dict[str, Any]]:
+def classify(*, error_code: str = "", error_body: Any = None, error_message: str = "",
+             **_: Any) -> Optional[Dict[str, Any]]:
     """transform_api_error_classification: final for NativeCluster's
     refusals, carrying the host's words to show alone; a context overflow,
-    condensed and sent again, for a prompt too long for the window; None
-    (Hermes's own verdict) for anything else."""
+    condensed and sent again, for a prompt too long for the window, in
+    either shape; None (Hermes's own verdict) for anything else."""
+    from hermes_cli.nativecluster_models import is_window_refusal
+
     code = (error_code or "").strip().lower()
-    if code == TOO_LONG_CODE:
+    if code == TOO_LONG_CODE or is_window_refusal(error_message) or is_window_refusal(_words(error_body)):
         return {"reason": "context_overflow", "retryable": True, "should_compress": True, "should_fallback": False}
     if code not in FINAL_CODES:
         return None

@@ -329,7 +329,11 @@ def _adopt_provider_context_limit(st: _Recovery, error_msg: str, old_ctx: int) -
 
     agent = st.agent
     compressor = agent.context_compressor
-    new_ctx = get_context_length_from_provider_error(error_msg, old_ctx)
+    # NativeCluster: the window its host means, read afresh, else the one its words name
+    # (hermes_cli/nativecluster_models.py window_after_refusal).
+    from hermes_cli import nativecluster_models as _ncm
+    new_ctx = (_ncm.window_after_refusal(agent, error_msg, old_ctx) if _ncm.on_group_route(agent)
+               else get_context_length_from_provider_error(error_msg, old_ctx))
     if new_ctx is not None:
         agent._buffer_vprint(f"Context limit detected from API: {new_ctx:,} tokens (was {old_ctx:,})")
         compressor.update_model(
@@ -365,6 +369,22 @@ def _adopt_provider_context_limit(st: _Recovery, error_msg: str, old_ctx: int) -
     return None
 
 
+def _nativecluster_refused_again(st: _Recovery) -> Optional[OverflowVerdict]:
+    """NativeCluster: a call condensed and sent again for a refusal of a prompt past the window, and
+    refused again, ends the turn and says so; it is condensed once, never again and again
+    (hermes_cli/nativecluster_models.py refused_again)."""
+    from hermes_cli import nativecluster_models as _ncm
+
+    agent = st.agent
+    if not (_ncm.on_group_route(agent) and _ncm.refused_again(agent)):
+        return None
+    words = _ncm.still_too_long(agent)
+    return st.fail_turn(
+        words, notices=("❌ " + words,),
+        log=("%sStill past the window after condensing once; not condensing again.", agent.log_prefix),
+    )
+
+
 def _recover_context_length(st: _Recovery, _retry: TurnRetryState, error_msg: str) -> OverflowVerdict:
     """Context-length error. Two shapes: "prompt too long" = INPUT overflows the window
     (shrink context_length + compress); "max_tokens too large" = input fits but
@@ -396,6 +416,9 @@ def _recover_context_length(st: _Recovery, _retry: TurnRetryState, error_msg: st
             compression_exhausted=False,
         )
 
+    refused_again = _nativecluster_refused_again(st)
+    if refused_again is not None:
+        return refused_again
     new_ctx = _adopt_provider_context_limit(st, error_msg, old_ctx)
 
     # A rejection the transcript cannot explain (#114644): the request sits far below the window
@@ -447,6 +470,8 @@ def _recover_context_length(st: _Recovery, _retry: TurnRetryState, error_msg: st
         # count alone doesn't prove system/tool-inclusive pressure fell.
         st.provider_overflow_recovery_pending = True
         _retry.restart_with_compressed_messages = True
+        from hermes_cli import nativecluster_models as _ncm
+        _ncm.note_condensed(agent)
         return st.done("break")
 
     # Can't compress further and already at minimum tier.

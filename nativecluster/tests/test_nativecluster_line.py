@@ -92,9 +92,10 @@ def test_nc_main_turns_the_plugin_on_in_each_persons_config(tmp_path, monkeypatc
 
 
 # The host's refusal of a prompt longer than the window of the computer the call would run on
-# (NativeCluster 0.4.23): OpenAI's code, in plain words that need not name the window.
-TOO_LONG = ("This conversation no longer fits on the computer that runs qwen3.8:27b now. "
-            "Hermes can condense it and send it again.")
+# (NativeCluster 0.4.23, host/host/line.go pastWindowWords): OpenAI's code, in words outside Hermes's
+# list of overflow phrases (test_nativecluster_window_refusal.py has both shapes).
+TOO_LONG = ("This call's prompt is 300,000 tokens, more than the 262,144 tokens qwen3.8:27b holds on Eder's "
+            "Mac Studio: shorten it to the window NativeCluster's models route names for its task.")
 
 
 def _too_long(words=TOO_LONG, code="context_length_exceeded"):

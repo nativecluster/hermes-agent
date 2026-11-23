@@ -26,9 +26,10 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
-from typing import Any, List
+from typing import Any, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -313,6 +314,97 @@ def keep_window_in_config(model: str, window: int) -> bool:
         logger.warning("nativecluster: could not write the window %s for %s to config.yaml", window, model,
                        exc_info=True)
         return False
+
+
+# A prompt longer than the window of the computer a call would run on is refused in one of two shapes:
+#  - from NativeCluster 0.4.23 the host's own words (host/host/line.go pastWindowWords), a 400 with
+#    OpenAI's code: "This call's prompt is 300,000 tokens, more than the 262,144 tokens <model> holds on
+#    <computer>: shorten it to the window NativeCluster's models route names for its task.";
+#  - from 0.4.15 to 0.4.22 the engine's, passed through with no code (the kit may add the code and
+#    "context length exceeded: " before them): "prompt is N tokens but the context holds M; raise
+#    num_ctx (up to the model's trained context) or shorten the prompt". The host sets num_ctx: what
+#    Hermes does is shorten the conversation, never raise anything.
+# Either is condensed and sent again once (agent/turn_overflow.py, plugins/nativecluster_line).
+PAST_WINDOW = re.compile(r"more than the ([\d,]+) tokens")
+CONTEXT_HOLDS = re.compile(r"prompt is (\d+) tokens but the context holds (\d+)")
+
+
+def is_window_refusal(message: str) -> bool:
+    """Whether an error's words are a refusal of a prompt past the window, in either shape (lower case
+    or not), whatever code came with them."""
+    text = (message or "").lower()
+    return bool(CONTEXT_HOLDS.search(text)) or ("this call's prompt is" in text and bool(PAST_WINDOW.search(text)))
+
+
+def window_in_words(message: str) -> int:
+    """The window a refusal's words name (its thousands separators dropped), 0 for none."""
+    text = (message or "").lower()
+    past, holds = PAST_WINDOW.search(text), CONTEXT_HOLDS.search(text)
+    number = (past.group(1) if past else holds.group(2) if holds else "").replace(",", "")
+    return int(number) if number.isdigit() else 0
+
+
+def on_group_route(agent: Any) -> bool:
+    """Whether an agent's model is one of the group's, on NativeCluster."""
+    return enabled() and is_ours(str(getattr(agent, "provider", "") or ""), str(getattr(agent, "base_url", "") or ""))
+
+
+def _forget_kept_answer() -> None:
+    """Drops the kit's kept answer for the agent's task, so the next ask reaches the host: Models.answer
+    keeps the host's answer a minute, and offers no way to drop it, so this clears the entry it keeps
+    (its own dict, under its own lock)."""
+    import sys
+
+    kit = sys.modules.get("nativecluster")
+    if not hasattr(kit, "models"):
+        return
+    models = kit.models()
+    kept, lock = getattr(models, "_answers", None), getattr(models, "_lock", None)
+    if not isinstance(kept, dict) or lock is None:
+        return
+    with lock:
+        for key in [k for k in kept if isinstance(k, tuple) and k[:1] == (TASK,)]:
+            del kept[key]
+
+
+def window_after_refusal(agent: Any, message: str, current: int) -> Optional[int]:
+    """The window to condense a refused conversation to, when it is below the one the agent has: the
+    models route's for its model, read afresh (the window the host means, from 0.4.22 the smallest of
+    every Mac that may run the call), and the one the words name (on a host before 0.4.22 the route
+    names the main's, where a lent Mac holds less); the smaller of the two. None when neither is below."""
+    try:
+        _forget_kept_answer()
+        fresh = live_window(str(getattr(agent, "model", "") or ""))
+    except Exception:  # the words' window stands whatever the read did
+        logger.warning("nativecluster: could not read the window afresh after a refusal", exc_info=True)
+        fresh = 0
+    below = [w for w in (fresh, window_in_words(message)) if 0 < w < current]
+    return min(below) if below else None
+
+
+# The call a refusal was condensed for: its id (the turn's and its call's), so that call refused again
+# ends the turn instead of condensing again.
+CONDENSED_FOR = "_nativecluster_condensed_for"
+
+
+def note_condensed(agent: Any) -> None:
+    setattr(agent, CONDENSED_FOR, getattr(agent, "_current_api_request_id", None))
+
+
+def refused_again(agent: Any) -> bool:
+    """Whether this refusal is of the call Hermes already condensed and sent again for a refusal."""
+    marker = getattr(agent, CONDENSED_FOR, None)
+    return marker is not None and marker == getattr(agent, "_current_api_request_id", None)
+
+
+def still_too_long(agent: Any) -> str:
+    """What the person is told when the conversation, condensed once, is still refused."""
+    model = str(getattr(agent, "model", "") or "the model")
+    window = int(getattr(getattr(agent, "context_compressor", None), "context_length", 0) or 0)
+    holds = f"the {window:,} tokens {model} holds" if window else f"what {model} holds"
+    return (f"This conversation is still longer than {holds} on your group's computers, even after Hermes "
+            "condensed it. Start a new session with /new (your history is kept), or pick a model with a "
+            "larger window.")
 
 
 def context_length(value: str) -> int:
