@@ -5,6 +5,7 @@ import { captureSubmissionDestination } from '@/app/session/hooks/use-prompt-act
 import type { GatewayRequest } from '@/app/session/hooks/use-prompt-actions/utils'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n'
+import { NATIVE_CLUSTER_SEND } from '@/lib/native-cluster'
 import type { ComposerAttachment } from '@/store/composer'
 import { notifyError } from '@/store/notifications'
 
@@ -42,7 +43,11 @@ export function PreparedImageRecovery({ sessionKey, request, occupied, onRestore
       <Button disabled={occupied} onClick={() => {
         onRestore(draft.text, draft.attachments, draft.id)
         setDrafts(current => current.filter(entry => entry.key !== draft.key))
-      }} size="sm" type="button" variant="outline">{t.composer.restoreImageDraft}</Button>
+      }} size="sm" type="button" variant="outline">
+        {draft.attachments.some(attachment => attachment.kind === 'image')
+          ? t.composer.restoreImageDraft
+          : NATIVE_CLUSTER_SEND.restore}
+      </Button>
     </div>
   ))
 }

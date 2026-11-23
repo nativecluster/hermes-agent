@@ -479,10 +479,11 @@ class TcpFront:
     def __init__(self, front: Front, app_socket: str) -> None:
         self.front, self.app_socket = front, app_socket
         self.paths: list[str] = []
-        # While set, what the window sends on a connection already open reaches no one (a socket
-        # the window still holds open after the other end stopped reading it).
-        self.swallow = threading.Event()
         self.lock = threading.Lock()
+        # Each open connection's: set, what the window sends on it reaches no one (stale()).
+        self._open: list[threading.Event] = []
+        # While set, a new connection is closed at once: Hermes out of reach (down(), up()).
+        self._down = threading.Event()
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.sock.bind(("127.0.0.1", 0))
@@ -491,6 +492,20 @@ class TcpFront:
         self.origin = f"http://127.0.0.1:{self.port}"
         self._stop = threading.Event()
         threading.Thread(target=self._accept, daemon=True, name="e2e-front").start()
+
+    def stale(self) -> None:
+        """Every connection open now goes stale: what the window sends on it reaches no one from
+        now on, while it stays open; a connection opened later is not touched."""
+        with self.lock:
+            for gone in self._open:
+                gone.set()
+
+    def down(self) -> None:
+        """Hermes out of reach: every new connection is closed at once, until up()."""
+        self._down.set()
+
+    def up(self) -> None:
+        self._down.clear()
 
     def close(self) -> None:
         self._stop.set()
@@ -505,6 +520,9 @@ class TcpFront:
                 conn, _ = self.sock.accept()
             except OSError:
                 return
+            if self._down.is_set():
+                conn.close()
+                continue
             threading.Thread(target=self._pass_on, args=(conn,), daemon=True).start()
 
     def _pass_on(self, client: socket.socket) -> None:
@@ -523,8 +541,10 @@ class TcpFront:
         lines = head.split(b"\r\n")
         upgrade = any(l.lower().startswith(b"upgrade:") for l in lines[1:])
         kept = [l for l in lines[1:] if not l.lower().startswith((b"x-nc-ticket:", b"connection:"))]
+        gone = threading.Event()
         with self.lock:
             self.paths.append(lines[0].decode("latin-1"))
+            self._open.append(gone)
         ticket = self.front.headers()["X-NC-Ticket"]
         kept.append(b"X-NC-Ticket: " + ticket.encode("ascii"))
         kept.append(b"Connection: Upgrade" if upgrade else b"Connection: close")
@@ -536,11 +556,11 @@ class TcpFront:
             client.close()
             app.close()
             return
-        _pipe(client, app, self.swallow)
+        _pipe(client, app, gone)
 
 
-def _pipe(a: socket.socket, b: socket.socket, swallow: Optional[threading.Event] = None) -> None:
-    """Bytes both ways until either end closes; a's, while swallow is set, to no one."""
+def _pipe(a: socket.socket, b: socket.socket, gone: Optional[threading.Event] = None) -> None:
+    """Bytes both ways until either end closes; a's, once gone is set, to no one."""
     def one_way(src: socket.socket, dst: socket.socket, drop: Optional[threading.Event] = None) -> None:
         try:
             while True:
@@ -560,7 +580,7 @@ def _pipe(a: socket.socket, b: socket.socket, swallow: Optional[threading.Event]
 
     t = threading.Thread(target=one_way, args=(b, a), daemon=True)
     t.start()
-    one_way(a, b, swallow)
+    one_way(a, b, gone)
     t.join(timeout=5)
     a.close()
     b.close()

@@ -76,18 +76,9 @@
     return fetch(BASE + '/nc/turn', init).then(done, done)
   }
 
-  // A message is never sent into nothing (2026-11-17: twice between 17:20
-  // and 17:25 a message sent in a new chat never reached Hermes, and the
-  // window said nothing). Hermes acknowledges a prompt.submit as soon as it
-  // has taken the message in; one not acknowledged within SUBMIT_ACK_MS is
-  // said so, with Try again, which reconnects the chat's socket: the
-  // interface then sends the message again on the new one, as it does after
-  // any lost connection, and Hermes takes a message it already has only
-  // once (its submission_id). A message that cannot go because the socket
-  // has closed is said so too; the interface sends it again as it
-  // reconnects.
-  var SUBMIT_ACK_MS = window.__NC_SUBMIT_ACK_MS__ || 15000
-  var NOTICE_ID = 'nc-send-notice'
+  // A notice at the foot of the window, or at its top: its id names it, each
+  // replacing its own last one (the file pickers' words, nc-attach).
+  var NOTICE_ID = 'nc-notice'
 
   // A notice at the foot of the window, or at its top (atTop, as the
   // interface's own error notices: clear of the message box): the send's
@@ -126,57 +117,25 @@
   }
 
   // The chat's socket, as the interface opens it: its frames go out in the
-  // order it sent them, each turn's after its request, and each message it
-  // sends is acknowledged or said not to be.
+  // order it sent them, each turn's after its request. Whether a message
+  // reached Hermes is the interface's to know and to say: it waits for
+  // Hermes's receipt, sends the message again until Hermes has it, and says
+  // where it is (apps/desktop use-prompt-actions/nativecluster-delivery.ts),
+  // where this bridge said only that a message was not yet received
+  // (0.22.11).
   function watchSocket(ws) {
     var nativeSend = ws.send
     var queue = []
-    var waiting = {}
-    var unanswered = function () {
-      for (var id in waiting) return true
-      return false
-    }
-    var settle = function (id) {
-      if (!(id in waiting)) return
-      clearTimeout(waiting[id])
-      delete waiting[id]
-      if (!unanswered()) notice('')
-    }
-    var watch = function (frame) {
-      if (!frame || frame.method !== 'prompt.submit' || frame.id === undefined || frame.id === null) return
-      var id = String(frame.id)
-      clearTimeout(waiting[id])
-      waiting[id] = setTimeout(function () {
-        if (!(id in waiting) || ws.readyState !== 1) return
-        notice('Hermes has not received your message yet.', {
-          label: 'Try again',
-          run: function () { ws.close(4000, 'message not acknowledged') }
-        })
-      }, SUBMIT_ACK_MS)
-    }
     var send = function (data) {
-      var frame = frameOf(data)
-      if (ws.readyState !== 1 && turnConversation(frame) !== null) {
-        notice('Hermes lost its connection as your message was sent. It is sent again as Hermes reconnects.')
-        return
-      }
-      watch(frame)
+      // A turn's frame whose socket closed while its turn's request was
+      // answered goes nowhere: the interface sends it again once it has
+      // reconnected (a closed socket fails every request it carried).
+      if (ws.readyState !== 1 && turnConversation(frameOf(data)) !== null) return
       return nativeSend.call(ws, data)
     }
     var flush = function () {
       while (queue.length && queue[0].ready) send(queue.shift().data)
     }
-    ws.addEventListener('message', function (e) {
-      if (!unanswered() || typeof e.data !== 'string') return
-      try {
-        var m = JSON.parse(e.data)
-        if (m && m.id !== undefined && m.id !== null && ('result' in m || 'error' in m)) settle(String(m.id))
-      } catch (err) {}
-    })
-    ws.addEventListener('close', function () {
-      for (var id in waiting) clearTimeout(waiting[id])
-      waiting = {}
-    })
     ws.send = function (data) {
       var conversation = turnConversation(frameOf(data))
       if (conversation === null && !queue.length) return send(data)

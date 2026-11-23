@@ -78,7 +78,6 @@ def test_a_list_of_every_profile_is_the_persons_own():
 SOCKET_RUN = r"""
 const window = globalThis
 globalThis.location = new URL('http://hermes.test/')
-globalThis.__NC_SUBMIT_ACK_MS__ = 1
 const seen = []
 let answerTurn = []
 class Native {
@@ -129,71 +128,3 @@ def test_each_message_starts_its_own_turn_before_it_goes():
         ["frame", "ws://hermes.test/api/ws", "prompt.submit"],
         ["frame", "ws://hermes.test/api/ws", "session.interrupt"],
     ]
-
-
-# The bridge with a page's WebSocket, document and fetch; Hermes answers the
-# frames the script says, when it says.
-ACK_RUN = r"""
-const window = globalThis
-globalThis.location = new URL('http://hermes.test/')
-globalThis.__NC_SUBMIT_ACK_MS__ = 40
-const body = { children: [], appendChild(c) { c.parentNode = body; body.children.push(c); return c },
-               removeChild(c) { body.children = body.children.filter(x => x !== c) } }
-function el(tag) {
-  const e = { tagName: tag.toUpperCase(), children: [], attributes: {}, style: {}, textContent: '', listeners: {},
-    appendChild(c) { e.children.push(c); return c }, setAttribute(k, v) { e.attributes[k] = v },
-    remove() { body.removeChild(e) }, addEventListener(t, f) { (e.listeners[t] = e.listeners[t] || []).push(f) } }
-  return e
-}
-globalThis.document = { body, createElement: el,
-  getElementById(id) { return body.children.find(c => c.attributes.id === id) || null } }
-const shown = () => body.children.map(b => b.children.map(c => c.textContent).join(' | '))
-const press = label => body.children[0].children.find(c => c.textContent === label).listeners.click[0]()
-class Native {
-  constructor(url) { this.url = url; this.readyState = 1; this.listeners = {}; this.closed = null }
-  addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f) }
-  send(data) {}
-  close(code, reason) { this.closed = code; this.readyState = 3; (this.listeners.close || []).forEach(f => f({ code })) }
-  answer(id) { (this.listeners.message || []).forEach(f => f({ data: JSON.stringify({ jsonrpc: '2.0', id, result: { status: 'queued' } }) })) }
-}
-globalThis.WebSocket = Native
-globalThis.fetch = () => Promise.resolve({ ok: true })
-require(process.argv[1])
-const submit = id => JSON.stringify({ jsonrpc: '2.0', id, method: 'prompt.submit', params: { session_id: 'local-a', text: 'hi' } })
-const wait = ms => new Promise(r => setTimeout(r, ms))
-;(async () => {
-  const out = {}
-  const { wsUrl } = await window.hermesDesktop.getGatewayWsUrl()
-  let ws = new window.WebSocket(wsUrl)
-  ws.send(submit(1)); await wait(10); ws.answer(1); await wait(80)
-  out.answered = shown()
-  ws.send(submit(2)); await wait(80)
-  out.unanswered = shown()
-  ws.answer(2); await wait(5)
-  out.answeredLate = shown()
-  ws.send(submit(3)); await wait(80)
-  press('Try again')
-  out.tryAgain = { closed: ws.closed, shown: shown() }
-  ws = new window.WebSocket(wsUrl)
-  ws.readyState = 3
-  ws.send(submit(4)); await wait(10)
-  out.closed = shown()
-  console.log(JSON.stringify(out))
-})()
-"""
-
-
-def test_a_message_hermes_has_not_received_is_said_so_with_try_again():
-    # H4, 2026-11-17: twice a message sent in a new chat never reached Hermes and the window said
-    # nothing. A prompt.submit Hermes has not acknowledged is said so, with Try again, which
-    # reconnects the chat's socket (the interface sends it again; Hermes takes it once).
-    node = shutil.which("node")
-    assert node, "node runs this test"
-    out = subprocess.run([node, "-e", ACK_RUN, str(ROOT / "nativecluster" / "nc-bridge.js")],
-                         capture_output=True, text=True, check=True, timeout=30)
-    got = json.loads(out.stdout)
-    assert got["answered"] == []
-    assert got["unanswered"] == ["Hermes has not received your message yet. | Try again"]
-    assert got["answeredLate"] == []
-    assert got["tryAgain"] == {"closed": 4000, "shown": []}
-    assert got["closed"] == ["Hermes lost its connection as your message was sent. It is sent again as Hermes reconnects."]

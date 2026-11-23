@@ -1,3 +1,4 @@
+import { onNativeCluster } from '@/lib/native-cluster'
 import type { ComposerAttachment } from '@/store/composer'
 import type { SessionOwnerScope } from '@/store/session-request-router'
 
@@ -140,12 +141,17 @@ export async function listPreparedImageDrafts(target: string, scopeKey: string) 
   return Object.entries(await readJournal()).flatMap(([key, entry]) => {
     const [scope, session, text, , displayKind, fromQueue, submissionId] = JSON.parse(key)
 
+    // On NativeCluster a message is kept for its person until Hermes has it, its words as well as
+    // its images (Pablo, 2026-11-23): one a window closed or reloaded before Hermes's receipt is
+    // offered back, and one this window is still sending is not.
+    const kept = onNativeCluster() ? !owned.has(key) : entry.attachments.some(attachment => attachment.kind === 'image')
+
     // An ordinary draft restores with its own identity, so sending it again is the
     // explicit retry of that entry. Queue and slash submissions own their recovery
     // (historical slash keys omit submissionId; the retained invocation is excluded).
     return scope === scopeKey && session === target && !displayKind && !fromQueue &&
       (!submissionId || submissionId === entry.id) && !String(text).trimStart().startsWith('/') &&
-      !entry.legacyAttempted && entry.attachments.some(attachment => attachment.kind === 'image')
+      !entry.legacyAttempted && kept
       ? [{ key, id: entry.id, text: String(text), attachments: entry.attachments }]
       : []
   })
@@ -161,31 +167,56 @@ export async function readPreparedSubmission(key: string): Promise<PreparedSubmi
 // entry stays adoptable after a reload. Without Web Locks there is no other window to exclude.
 const owned = new Map<string, () => void>()
 
+// A journal key carries the message's whole text, and WebKit (Safari, and the WKWebView
+// NativeCluster opens Hermes in) refuses a Web Lock name longer than 1024 characters
+// (NotSupportedError): a send of a longer message waited on that refusal forever, its bubble
+// and spinner shown, never sent (NativeCluster, 2026-11-23). The lock is named by the key's
+// digest, a fixed length. Web Locks and SubtleCrypto are both secure-context only.
+async function lockName(key: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)))
+
+  return `${STORAGE_KEY}.${Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')}`
+}
+
 function holdPreparedSubmission(key: string): Promise<boolean> {
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
 
   if (owned.has(key)) { return Promise.resolve(true) }
 
-  if (!locks) {
-    owned.set(key, () => undefined)
+  // This window alone holds it, as where there are no Web Locks.
+  const holdHere = () => {
+    if (!owned.has(key)) { owned.set(key, () => undefined) }
 
-    return Promise.resolve(true)
+    return true
   }
 
-  return new Promise<boolean>(acquired => {
-    void locks.request(`${STORAGE_KEY}.${key}`, { ifAvailable: true }, lock => {
-      if (!lock) {
-        acquired(false)
+  if (!locks) {
+    return Promise.resolve(holdHere())
+  }
 
-        return null
-      }
+  // The engine refused the lock itself (its request rejected or threw): a send never waits on it.
+  const refused = (error: unknown) => {
+    console.warn('[prepared-submission-lock]', error)
 
-      return new Promise<void>(release => {
-        owned.set(key, release)
-        acquired(true)
-      })
-    })
-  })
+    return holdHere()
+  }
+
+  return lockName(key)
+    .then(name => new Promise<boolean>((acquired, failed) => {
+      locks.request(name, { ifAvailable: true }, lock => {
+        if (!lock) {
+          acquired(false)
+
+          return null
+        }
+
+        return new Promise<void>(release => {
+          owned.set(key, release)
+          acquired(true)
+        })
+      }).catch(failed)
+    }))
+    .catch(refused)
 }
 
 const sameDestination = (intent: string, key: string) => {

@@ -12,7 +12,6 @@ const [bridgePath, origin] = process.argv.slice(2)
 globalThis.window = globalThis
 globalThis.location = new URL(origin + '/')
 globalThis.__NC_BASE__ = ''
-if (process.env.NC_SUBMIT_ACK_MS) globalThis.__NC_SUBMIT_ACK_MS__ = Number(process.env.NC_SUBMIT_ACK_MS)
 // A page's fetch takes an address relative to the page; node's takes whole ones.
 const nodeFetch = globalThis.fetch
 globalThis.fetch = (input, init) => nodeFetch(typeof input === 'string' ? new URL(input, location.href).href : input, init)
