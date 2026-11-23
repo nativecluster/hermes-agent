@@ -89,3 +89,44 @@ def test_nc_main_turns_the_plugin_on_in_each_persons_config(tmp_path, monkeypatc
     assert got["plugins"]["enabled"] == ["spotify", "nativecluster_line"]
     nc_main._person_config(str(tmp_path))
     assert yaml.safe_load((tmp_path / "config.yaml").read_text())["plugins"]["enabled"] == ["spotify", "nativecluster_line"]
+
+
+# The host's refusal of a prompt longer than the window of the computer the call would run on
+# (NativeCluster 0.4.23): OpenAI's code, in plain words that need not name the window.
+TOO_LONG = ("This conversation no longer fits on the computer that runs qwen3.8:27b now. "
+            "Hermes can condense it and send it again.")
+
+
+def _too_long(words=TOO_LONG, code="context_length_exceeded"):
+    req = httpx.Request("POST", "http://models.nativecluster.invalid/v1/chat/completions")
+    body = {"error": {"message": words, "type": "invalid_request_error", "param": "messages", "code": code}}
+    resp = httpx.Response(400, json=body, request=req)
+    return openai.BadRequestError(words, response=resp, body=body["error"])
+
+
+def test_a_prompt_too_long_for_the_window_is_condensed_never_a_dead_turn(tmp_path, monkeypatch):
+    from plugins.nativecluster_line import classify
+
+    v = classify(error_code="context_length_exceeded", status_code=400)
+    assert v["reason"] == "context_overflow" and v["should_compress"] is True and v["retryable"] is True
+
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.yaml").write_text(yaml.safe_dump({"plugins": {"enabled": ["nativecluster_line"]}}))
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    from hermes_cli import plugins
+
+    manager = plugins.PluginManager()
+    manager.discover_and_load(force=True)
+    monkeypatch.setattr(plugins, "_delivery_manager", lambda: manager)
+    from agent.error_classifier import FailoverReason, classify_api_error
+
+    # Before 0.22.12 these words, outside Hermes's list of overflow phrases, made the 400 a malformed
+    # request (format_error): the turn ended. They are a context overflow: condensed, then sent again
+    # (agent/turn_overflow.py), as compression does for any over-long context.
+    got = classify_api_error(_too_long(), provider="custom", model="agent/qwen3.8:27b",
+                             approx_tokens=90000, context_length=262144, num_messages=40)
+    assert got.reason == FailoverReason.context_overflow and got.should_compress is True
+    # Any other 400 is still Hermes's to read.
+    other = _too_long("messages[3].content: invalid type", code="invalid_value")
+    assert classify_api_error(other, provider="custom", model="agent").reason == FailoverReason.format_error

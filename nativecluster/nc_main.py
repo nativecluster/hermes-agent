@@ -161,8 +161,10 @@ def _work_folder(data):
 # model its person picked (hermes_cli/nativecluster_models.py's
 # context_length, what Settings → Model shows), the hardware's measure
 # rather than a number of the package's (Pablo, 2026-10-29: "Our system
-# ideally is smart enough to know what the capacity of the system is"). It
-# condenses a conversation as it nears that window.
+# ideally is smart enough to know what the capacity of the system is"). Each
+# turn's start asks the host for it again, as Macs join or leave the cluster
+# (hermes_cli/nativecluster_models.py follow_window), and a conversation is
+# condensed as it nears 75% of it (FIRST_SETTINGS' compression.threshold).
 WINDOW_MIN = 64000
 
 
@@ -203,6 +205,12 @@ FIRST_SETTINGS = (
     # pick to its session unless this is on (hermes_cli/model_switch.py resolve_persist_behavior,
     # #86414); --session and --once still keep one to its session. The person's to turn off.
     (("model", "persist_switch_by_default"), True),
+    # A conversation is condensed as it nears 75% of the window NativeCluster gives its model, read
+    # from the host at each turn's start (Pablo, 2026-11-23: "When it approaches 75% of context
+    # window, as given by nativecluster, since on every computer the context window is dynamic").
+    # Hermes's own 50% is raised to 75% only below 512K tokens (agent/context_compressor.py); this
+    # holds at every window. The person's to change in Settings.
+    (("compression", "threshold"), 0.75),
 )
 
 
@@ -245,8 +253,8 @@ def _person_config(home):
     if not isinstance(config.get("model"), dict):
         config["model"] = {}
     model = config["model"]
-    picked = model.get(ncm.PICK_KEY)
-    agent = _agent_model(model.get("default") if model.get("default") == picked else None, offered, model.get("default"))
+    picked, before = model.get(ncm.PICK_KEY), model.get("default")
+    agent = _agent_model(before if before == picked else None, offered, before)
     if agent != model.get("default"):
         model["default"] = agent
         changed = True
@@ -265,9 +273,7 @@ def _person_config(home):
         if kept != entries:
             config[key] = kept if isinstance(chain, list) else (kept[0] if kept else None)
             changed = True
-    length = ncm.context_length(agent)
-    if length < WINDOW_MIN:
-        print("hermes: the agent's model holds %d tokens here; Hermes needs %d" % (length, WINDOW_MIN), file=sys.stderr)
+    length = _start_window(agent, before, model.get("context_length"))
     if model.get("context_length") != length:
         model["context_length"] = length
         changed = True
@@ -284,6 +290,22 @@ def _person_config(home):
     with open(tmp, "w") as f:
         yaml.safe_dump(config, f, sort_keys=False)
     os.replace(tmp, path)
+
+
+def _start_window(agent, before, kept):
+    """The window the agent starts in (model.context_length): the one the host names for its model;
+    while the host names none (it cannot be asked, or the model is not on any Mac yet), the last one
+    it named, kept in config.yaml, when the model is still the one it was named for; else a window
+    that holds Hermes's. Each turn's start then follows the host (follow_window)."""
+    from hermes_cli import nativecluster_models as ncm
+
+    length = ncm.window_for(agent)
+    if not length:
+        last = agent == before and isinstance(kept, int) and not isinstance(kept, bool) and kept > 0
+        length = kept if last else ncm.WINDOW_UNKNOWN
+    if length < WINDOW_MIN:
+        print("hermes: the agent's model holds %d tokens here; Hermes needs %d" % (length, WINDOW_MIN), file=sys.stderr)
+    return length
 
 
 def _agent_model(picked, offered, current=None):

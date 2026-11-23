@@ -1,4 +1,5 @@
-"""NativeCluster — a refusal from NativeCluster's line is final.
+"""NativeCluster — a refusal from NativeCluster's line is final, and a prompt
+too long for the window is condensed.
 
 The kit's transport answers a model call the line refused with a 503 whose
 error code is ``nc_refused`` (the line's words: this Mac's switch is off, the
@@ -9,7 +10,16 @@ This hook makes them final: no retry, no fallback, and Hermes shows the
 line's words alone (``error_context["nativecluster_words"]``, which
 agent/turn_failure_copy.py's nonretryable_copy says instead of its own copy
 about a provider). ``nc_no_origin`` (a call from no person's request) is
-final too. Any other error is Hermes's own to classify.
+final too.
+
+The host refuses a prompt longer than the window of the computer it would run
+on with a 400 whose code is OpenAI's ``context_length_exceeded``, in plain
+words that need not name the window (NativeCluster 0.4.23; the kit says an
+engine's own refusal in the same code). Hermes reads a 400 by its words alone,
+and words outside its list of overflow phrases made it a malformed request:
+the turn ended. This hook makes it what the code says, a context overflow, so
+Hermes condenses the conversation and sends it again, as compression does for
+any over-long context. Any other error is Hermes's own to classify.
 """
 
 from __future__ import annotations
@@ -18,6 +28,8 @@ from typing import Any, Dict, Optional
 
 # The kit's and the host's codes for a refusal that waiting cannot change.
 FINAL_CODES = frozenset({"nc_refused", "inference_off", "nc_no_origin"})
+# OpenAI's code for a prompt longer than the model's window, the host's and the kit's.
+TOO_LONG_CODE = "context_length_exceeded"
 
 
 def _words(error_body: Any) -> str:
@@ -32,9 +44,13 @@ def _words(error_body: Any) -> str:
 
 def classify(*, error_code: str = "", error_body: Any = None, **_: Any) -> Optional[Dict[str, Any]]:
     """transform_api_error_classification: final for NativeCluster's
-    refusals, carrying the host's words to show alone; None (Hermes's own
-    verdict) for anything else."""
-    if (error_code or "").strip().lower() not in FINAL_CODES:
+    refusals, carrying the host's words to show alone; a context overflow,
+    condensed and sent again, for a prompt too long for the window; None
+    (Hermes's own verdict) for anything else."""
+    code = (error_code or "").strip().lower()
+    if code == TOO_LONG_CODE:
+        return {"reason": "context_overflow", "retryable": True, "should_compress": True, "should_fallback": False}
+    if code not in FINAL_CODES:
         return None
     verdict: Dict[str, Any] = {"reason": "server_error", "retryable": False, "should_fallback": False}
     words = _words(error_body)

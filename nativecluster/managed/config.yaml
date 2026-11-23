@@ -15,7 +15,8 @@
 #    The URL's name never resolves (.invalid) and has a dot, so Hermes never
 #    takes it for a local server to probe. model.context_length is the
 #    window the host names for the model picked, set at each start
-#    (nc_main.py) and by each pick, in the person's own config. The helper
+#    (nc_main.py), by each pick and at each turn's start as the cluster
+#    changes (follow_window), in the person's own config. The helper
 #    tasks' provider is fixed here; their models (first set by nc_main.py)
 #    and a chain of fallback models are the person's, among the group's
 #    models alone, the one provider Hermes's menus offer (nc_main.py drops
