@@ -17,8 +17,9 @@ menu's ``custom:nativecluster``, a 0.21 config's ``custom``), so it shows
 "NativeCluster" with the group's models (Pablo, 2026-11-02: "currently
 hermes doesn't show our models in the model selection menu"). The agent's
 window is the one the host names for the model picked (``context_length``):
-a pick sets it, Hermes reads it for any of the group's models, and nc_main.py
-sets it at each start.
+a pick sets it, Hermes reads it for any of the group's models, nc_main.py
+sets it at each start, and each turn starts by asking the host for it again
+(``follow_window``), so the window follows the cluster as it changes.
 """
 
 from __future__ import annotations
@@ -166,13 +167,9 @@ def names_ours(provider: object) -> bool:
     return enabled() and isinstance(provider, str) and provider.strip().lower() in SPELLINGS
 
 
-def window_for(value: str) -> int:
-    """The window, in tokens, the host runs the model a menu value names in
-    (``agent/<model>``, or the model's name; the task alone is the task's
-    best), 0 when the host names none or cannot be asked."""
-    try:
-        answer = _answer()
-    except Exception:  # noqa: BLE001
+def _window_in(answer: Any, value: str) -> int:
+    """The window an answer of the host's names for the model a menu value names, 0 for none."""
+    if not isinstance(answer, dict):
         return 0
     value = (value or "").strip()
     name = value[len(TASK) + 1:] if value.startswith(TASK + "/") else value
@@ -181,6 +178,141 @@ def window_for(value: str) -> int:
         name = names[0] if names else ""
     window = (answer.get("windows") or {}).get(name)
     return window if isinstance(window, int) and window > 0 else 0
+
+
+def window_for(value: str) -> int:
+    """The window, in tokens, the host runs the model a menu value names in
+    (``agent/<model>``, or the model's name; the task alone is the task's
+    best), 0 when the host names none or cannot be asked."""
+    try:
+        answer = _answer()
+    except Exception:  # noqa: BLE001
+        return 0
+    return _window_in(answer, value)
+
+
+def known_window(value: str) -> int:
+    """The window the host last named for the model a value names, without asking it again; 0 when
+    it has named none to this process."""
+    import sys
+
+    with _last_lock:
+        last = _last["answer"] if _last["kit"] is sys.modules.get("nativecluster") else None
+    return _window_in(last, value)
+
+
+def group_window(model: str, provider: str = "", base_url: str = "", pinned: Any = None) -> int:
+    """The window Hermes resolves for one of the group's models (agent/model_metadata.py's
+    get_model_context_length): the one the host last named, over a model.context_length pin, which
+    on NativeCluster is only the last window the host named (nc_main.py, follow_window), never a
+    window of the person's own. While the host has named none the pin stands (0: the caller's pin
+    wins), and with no pin the host is asked. 0 for a model that is not the group's."""
+    if not enabled() or not is_ours(provider, base_url):
+        return 0
+    window = known_window(model)
+    if window or (isinstance(pinned, int) and not isinstance(pinned, bool) and pinned > 0):
+        return window
+    return window_for(model)
+
+
+# The window is NativeCluster's, and it changes: a Mac joining the cluster or leaving it, or a person
+# picking another model, gives the agent another (Pablo, 2026-11-23: condense a conversation "When it
+# approaches 75% of context window, as given by nativecluster, since on every computer the context
+# window is dynamic"). Each turn starts by asking the host for it (follow_window); the kit keeps the
+# host's answer a minute, so the host is asked at most once a minute. A turn never waits on the host
+# longer than LIVE_WAIT: a host slow to answer leaves the last window it named in place for that turn,
+# and its answer, once it comes, is the next turn's.
+LIVE_WAIT = 2.0
+_asking_lock = threading.Lock()
+_asking: dict = {"thread": None}
+
+
+def _ask_quietly() -> None:
+    try:
+        _answer()
+    except Exception:  # an ask in the background: the last answer stands, and the next turn asks again
+        logger.debug("nativecluster: the host did not say the windows for %s", TASK, exc_info=True)
+
+
+def live_window(value: str, wait: float | None = None) -> int:
+    """The window the host names now for the model a value names, asked for at most ``wait``
+    seconds (LIVE_WAIT; one ask at a time); the last one it named when it does not say in time or
+    cannot be asked; 0 when it has named none."""
+    wait = LIVE_WAIT if wait is None else wait
+    with _asking_lock:
+        asking = _asking["thread"]
+        if asking is None or not asking.is_alive():
+            from agent.memory_provider import spawn_context_thread
+
+            asking = spawn_context_thread(_ask_quietly, name="nativecluster-window")
+            _asking["thread"] = asking
+            asking.start()
+    asking.join(wait)
+    return known_window(value)
+
+
+def follow_window(agent: Any) -> int:
+    """At a turn's start, the agent's window becomes the one the host names now for its model: its
+    compressor's, and with it the share of the window that condenses a conversation; the agent's
+    model.context_length pin, which every surface shows; and the person's config.yaml, which
+    Settings → Model shows. The last window known stands while the host names none. Returns the
+    window in force, 0 for an agent that is not on the group's models."""
+    if not enabled() or not is_ours(str(getattr(agent, "provider", "") or ""), str(getattr(agent, "base_url", "") or "")):
+        return 0
+    try:
+        return _follow_window(agent)
+    except Exception:  # the turn starts whatever reading the window did, in the window it had
+        logger.warning("nativecluster: the window for %s could not be followed at a turn's start",
+                       getattr(agent, "model", ""), exc_info=True)
+        return 0
+
+
+def _follow_window(agent: Any) -> int:
+    compressor = getattr(agent, "context_compressor", None)
+    if compressor is None:
+        return 0
+    model = str(getattr(agent, "model", "") or "")
+    window = live_window(model)
+    if not window:
+        return compressor.context_length
+    if compressor.context_length != window:
+        logger.info("nativecluster: %s runs in a window of %s tokens now (it was %s)",
+                    model, f"{window:,}", f"{compressor.context_length:,}")
+        compressor.update_model(model=agent.model, context_length=window, base_url=agent.base_url,
+                                api_key=getattr(agent, "api_key", ""), provider=agent.provider,
+                                api_mode=getattr(agent, "api_mode", ""))
+    from agent.agent_init import set_config_context_length
+
+    set_config_context_length(agent, window)
+    keep_window_in_config(model, window)
+    return window
+
+
+def keep_window_in_config(model: str, window: int) -> bool:
+    """model.context_length in the person's config.yaml (Settings → Model's context window) is the
+    window the host names for their model: written when it differs, and only while model.default is
+    that model (a model picked for one conversation alone leaves it as it is)."""
+    from hermes_cli.config import (
+        _CONFIG_LOCK, atomic_config_write, get_config_path, load_config_readonly, read_user_config_raw,
+    )
+
+    seen = load_config_readonly().get("model")
+    if not isinstance(seen, dict) or seen.get("default") != model or seen.get("context_length") == window:
+        return False
+    try:
+        path = get_config_path()
+        with _CONFIG_LOCK:
+            config = read_user_config_raw(path)
+            section = config.get("model")
+            if not isinstance(section, dict) or section.get("default") != model or section.get("context_length") == window:
+                return False
+            section["context_length"] = window
+            atomic_config_write(path, config)
+        return True
+    except Exception:  # config.yaml unreadable or unwritable: the agent's window is followed all the same
+        logger.warning("nativecluster: could not write the window %s for %s to config.yaml", window, model,
+                       exc_info=True)
+        return False
 
 
 def context_length(value: str) -> int:

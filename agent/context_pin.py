@@ -64,6 +64,11 @@ def warn_once_on_pin_disagreement(model: str, base_url: str, config_context_leng
     advertised window. Returns True when the warning fired (the pin still wins)."""
     if not is_context_pinned(config_context_length, config_context_length):
         return False
+    # NativeCluster: the window its host names wins over model.context_length, only the last one the
+    # host named (hermes_cli/nativecluster_models.py group_window): no pin wins, nothing to warn of.
+    from hermes_cli import nativecluster_models as ncm
+    if ncm.enabled() and ncm.is_ours(base_url=base_url):
+        return False
     advertised = advertised_context_length(model, base_url)
     if not advertised or advertised == config_context_length:
         return False

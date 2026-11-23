@@ -62,16 +62,23 @@ class Reply:
     silence seconds of nothing (a long prompt being read, a busy Mac)."""
 
     def __init__(self, text: str = "Hello from the group's model.", silence: float = 0.0,
-                 pieces: int = 3, gap: float = 0.0, status: int = 200) -> None:
+                 pieces: int = 3, gap: float = 0.0, status: int = 200, code: str = "") -> None:
         self.text, self.silence, self.pieces, self.gap = text, silence, pieces, gap
-        # A status other than 200 is the engine's refusal, its words in text.
-        self.status = status
+        # A status other than 200 is a refusal, its words in text: the engine's (no code), or the
+        # host's own (its code).
+        self.status, self.code = status, code
 
 
 def overflow(prompt: int, holds: int) -> Reply:
     """The engine's refusal of a prompt longer than the window this Mac holds the model at."""
     return Reply(status=400, text=f"prompt is {prompt} tokens but the context holds {holds}; raise num_ctx "
                                   "(up to the model's trained context) or shorten the prompt")
+
+
+def too_long(words: str) -> Reply:
+    """The host's own refusal of a prompt longer than the window of the computer the call would run
+    on (NativeCluster 0.4.23): OpenAI's code, in plain words that need not name the window."""
+    return Reply(status=400, text=words, code="context_length_exceeded")
 
 
 class FakeHost:
@@ -331,7 +338,10 @@ class _Handler(BaseHTTPRequestHandler):
                 except OSError:
                     return
         if r.status != 200:
-            self._json({"error": {"message": r.text, "type": "invalid_request_error"}}, r.status)
+            error = {"message": r.text, "type": "invalid_request_error"}
+            if r.code:
+                error.update(param="messages", code=r.code)
+            self._json({"error": error}, r.status)
             return
         if not call.get("stream"):
             self._json({"id": "c1", "object": "chat.completion", "model": call.get("model", ""),

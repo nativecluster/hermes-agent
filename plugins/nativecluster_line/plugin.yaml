@@ -3,8 +3,10 @@ description: >-
   NativeCluster — a model call NativeCluster's line refused (this Mac's
   switch is off, or the cluster is out of reach) is final: Hermes says the
   line's own words at once ("connect to the office network") instead of
-  retrying as if the server were overloaded. Inert outside NativeCluster.
-version: 1.0.0
+  retrying as if the server were overloaded. A prompt the host refuses as
+  longer than the model's window (context_length_exceeded) is condensed and
+  sent again. Inert outside NativeCluster.
+version: 1.1.0
 author: NativeCluster
 kind: standalone
 platforms:

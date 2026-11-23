@@ -56,12 +56,22 @@ def test_the_advertised_window_of_a_groups_model_is_the_hosts(monkeypatch):
     assert context_pin.warn_once_on_pin_disagreement("agent/qwen3.8:27b", BASE_URL, 262144) is False
 
 
-def test_a_pin_the_host_disagrees_with_is_still_reported(monkeypatch):
+def test_a_pin_the_host_disagrees_with_gives_way_to_the_host(monkeypatch):
+    # From 0.22.12 the host's window wins over model.context_length, the last window it named
+    # (test_nativecluster_live_window.py): no pin wins, so none is reported as winning.
     _kit(monkeypatch, dict(ANSWER, windows={"qwen3.8:27b": 65536}))
     from agent import context_pin
+    from agent.model_metadata import get_model_context_length
 
     context_pin._warned_pins.clear()
-    assert context_pin.warn_once_on_pin_disagreement("agent/qwen3.8:27b", BASE_URL, 262144) is True
+    assert context_pin.warn_once_on_pin_disagreement("agent/qwen3.8:27b", BASE_URL, 262144) is False
+    assert get_model_context_length("agent/qwen3.8:27b", base_url=BASE_URL, provider="custom",
+                                    config_context_length=262144) == 262144, "the pin, while the host has named none"
+    from hermes_cli import nativecluster_models as ncm
+
+    assert ncm.window_for("agent/qwen3.8:27b") == 65536
+    assert get_model_context_length("agent/qwen3.8:27b", base_url=BASE_URL, provider="custom",
+                                    config_context_length=262144) == 65536, "the host's window, once it named one"
 
 
 def test_the_window_a_mac_serves_is_read_from_its_refusal():

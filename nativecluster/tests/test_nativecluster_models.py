@@ -232,8 +232,10 @@ def test_hermes_reads_a_group_models_window_from_the_host(monkeypatch):
     assert get_model_context_length("agent/qwen3.8:27b", base_url=ncm.BASE_URL, provider="nativecluster") == 131072
     assert get_model_context_length("agent", base_url=ncm.BASE_URL, provider="custom:nativecluster") == 262144, \
         "the task alone runs on its best"
+    # model.context_length is only the last window the host named: the host's wins over it (0.22.12,
+    # Pablo, 2026-11-23: "as given by nativecluster"; test_nativecluster_live_window.py).
     assert get_model_context_length("agent/qwen3.8:27b", base_url=ncm.BASE_URL, provider="nativecluster",
-                                    config_context_length=70000) == 70000, "a window the person set wins"
+                                    config_context_length=70000) == 131072, "the host's window wins over a pin"
 
 
 def test_the_helpers_provider_is_fixed_and_their_models_are_the_persons(monkeypatch, tmp_path):
