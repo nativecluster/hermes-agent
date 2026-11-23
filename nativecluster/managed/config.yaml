@@ -31,6 +31,15 @@
 #    (Pablo: "What we want is for inference to happen locally"): hosted
 #    image, video, speech and vision models and xAI's search, and the
 #    package's own updates, model catalog and telemetry.
+#
+# 3. Web searches are anonymous (Pablo, 2026-11-20: "Search anonymously").
+#    With no search service set, Hermes sent the searches of a person signed
+#    in to Nous to Nous's Perplexity gateway, their Nous sign-in the bearer,
+#    whose claims name their email (tools/web_tools.py _managed_web_search).
+#    Here search goes to the free services Hermes reads pages with, which
+#    carry nothing of the person's: Exa first, then Parallel, Firecrawl and
+#    Keenable in turn while one is busy (plugins/web/keyless_mcp.py), signed
+#    in to Nous or not.
 
 model:
   # The provider below, by its key (Hermes 0.22 names a custom endpoint under
@@ -70,6 +79,11 @@ providers:
     api_mode: chat_completions
     request_timeout_seconds: 86400
     stale_timeout_seconds: 86400
+
+# 3. above: web_search's service, Exa's free tier while the person keeps no
+# key of Exa's (the keyless ring); reading pages (web_extract) stays as
+# Hermes chooses it.
+web: {search_backend: exa}
 
 updates: {check: false}
 model_catalog: {enabled: false}
