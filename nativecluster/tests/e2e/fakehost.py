@@ -470,6 +470,7 @@ class TcpFront:
         # the window still holds open after the other end stopped reading it).
         self.swallow = threading.Event()
         self.lock = threading.Lock()
+        self._open: list[threading.Event] = []
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.sock.bind(("127.0.0.1", 0))
@@ -478,6 +479,13 @@ class TcpFront:
         self.origin = f"http://127.0.0.1:{self.port}"
         self._stop = threading.Event()
         threading.Thread(target=self._accept, daemon=True, name="e2e-front").start()
+
+    def stale(self) -> None:
+        """Every connection open now goes stale: what the window sends on it reaches no one from
+        now on, while it stays open; a connection opened later is not touched."""
+        with self.lock:
+            for gone in self._open:
+                gone.set()
 
     def close(self) -> None:
         self._stop.set()
@@ -510,8 +518,10 @@ class TcpFront:
         lines = head.split(b"\r\n")
         upgrade = any(l.lower().startswith(b"upgrade:") for l in lines[1:])
         kept = [l for l in lines[1:] if not l.lower().startswith((b"x-nc-ticket:", b"connection:"))]
+        gone = threading.Event()
         with self.lock:
             self.paths.append(lines[0].decode("latin-1"))
+            self._open.append(gone)
         ticket = self.front.headers()["X-NC-Ticket"]
         kept.append(b"X-NC-Ticket: " + ticket.encode("ascii"))
         kept.append(b"Connection: Upgrade" if upgrade else b"Connection: close")
@@ -523,18 +533,18 @@ class TcpFront:
             client.close()
             app.close()
             return
-        _pipe(client, app, self.swallow)
+        _pipe(client, app, (self.swallow, gone))
 
 
-def _pipe(a: socket.socket, b: socket.socket, swallow: Optional[threading.Event] = None) -> None:
-    """Bytes both ways until either end closes; a's, while swallow is set, to no one."""
-    def one_way(src: socket.socket, dst: socket.socket, drop: Optional[threading.Event] = None) -> None:
+def _pipe(a: socket.socket, b: socket.socket, drops: tuple[threading.Event, ...] = ()) -> None:
+    """Bytes both ways until either end closes; a's, while any of drops is set, to no one."""
+    def one_way(src: socket.socket, dst: socket.socket, drop: tuple[threading.Event, ...] = ()) -> None:
         try:
             while True:
                 data = src.recv(65536)
                 if not data:
                     break
-                if drop is not None and drop.is_set():
+                if any(d.is_set() for d in drop):
                     continue
                 dst.sendall(data)
         except OSError:
@@ -547,7 +557,7 @@ def _pipe(a: socket.socket, b: socket.socket, swallow: Optional[threading.Event]
 
     t = threading.Thread(target=one_way, args=(b, a), daemon=True)
     t.start()
-    one_way(a, b, swallow)
+    one_way(a, b, drops)
     t.join(timeout=5)
     a.close()
     b.close()

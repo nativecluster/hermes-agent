@@ -3,7 +3,9 @@
 // interface and the bridge served from the test's front. It opens a new tab
 // (⌘T, as the tab strip's "+"), pastes a message, sends it, and prints one
 // JSON line: every prompt.submit frame the window sent, the answers to them,
-// the page's errors, and whether the reply came.
+// the chat sockets it opened, its pings, the page's errors, and whether the
+// reply came. With NC_WINDOW_HOLD=1 it prints {"event": "ready"} before it
+// sends and waits for a line on stdin, so the test can change the world first.
 //
 //   node webkit_window.cjs <fork> <origin> <message file> [wait ms]
 'use strict'
@@ -15,7 +17,8 @@ const { webkit } = require(path.join(fork, 'node_modules', 'playwright-core'))
 const message = fs.readFileSync(messageFile, 'utf8')
 
 ;(async () => {
-  const out = { submits: [], answers: [], pageErrors: [], replied: false }
+  const out = { submits: [], answers: [], sockets: 0, pings: 0, pageErrors: [], replied: false }
+  const t0 = Date.now()
   const browser = await webkit.launch({ headless: true })
   try {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } })
@@ -24,12 +27,14 @@ const message = fs.readFileSync(messageFile, 'utf8')
     page.on('pageerror', e => out.pageErrors.push(String(e)))
     const submitIds = new Set()
     page.on('websocket', ws => {
+      if (/\/api\/ws/.test(ws.url())) out.sockets += 1
       ws.on('framesent', f => {
         let m
         try { m = JSON.parse(String(f.payload)) } catch (e) { return }
+        if (m && m.method === 'gateway.ping' && typeof m.id === 'number') out.pings += 1
         if (m && m.method === 'prompt.submit') {
           submitIds.add(m.id)
-          out.submits.push(m.params)
+          out.submits.push(Object.assign({ at: Date.now() - t0 }, m.params))
         }
       })
       ws.on('framereceived', f => {
@@ -51,6 +56,10 @@ const message = fs.readFileSync(messageFile, 'utf8')
       data.setData('text/plain', text)
       el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
     }, message)
+    if (process.env.NC_WINDOW_HOLD === '1') {
+      console.log(JSON.stringify({ event: 'ready' }))
+      await new Promise(resolve => process.stdin.once('data', resolve))
+    }
     await page.keyboard.press('Enter')
     const end = Date.now() + Number(waitMs)
     while (Date.now() < end && !out.replied) await page.waitForTimeout(250)

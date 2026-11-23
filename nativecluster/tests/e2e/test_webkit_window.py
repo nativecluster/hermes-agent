@@ -16,6 +16,7 @@ It needs the built window (`npx vite build` in apps/desktop), the fork's node_mo
 (playwright-core) and that WebKit; without NC_E2E_WEBKIT=1 it is skipped.
 """
 
+import contextlib
 import json
 import os
 import shutil
@@ -53,36 +54,77 @@ def admissions(h: Hermes, session_id: str) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def test_a_long_message_in_a_new_tab_is_admitted_once_in_webkit(tmp_path):
+@contextlib.contextmanager
+def window_hermes(tmp_path: Path):
+    """Hermes as NativeCluster runs it, its person through Hermes's guided setup (as on the Studio),
+    and the front a browser reaches it at."""
     assert (FORK / "apps" / "desktop" / "dist" / "index.html").is_file(), \
         "build Hermes's window first: npx vite build in apps/desktop"
-    node = shutil.which("node")
-    assert node, "node drives the window"
-    message = long_message()
-    assert len(message) > 1024
-    (tmp_path / "message.txt").write_text(message, encoding="utf-8")
-
     h = Hermes(tmp_path / "h")
     try:
-        # A person who has been through Hermes's guided setup, as on the Studio.
         (h.data / "hermes").mkdir(parents=True)
         (h.data / "hermes" / "config.yaml").write_text("onboarding:\n  run: false\n", encoding="utf-8")
         h.start()
         h.tcp_front = TcpFront(h.front, h.app_socket)
-        run = subprocess.run(
-            [node, str(Path(__file__).with_name("webkit_window.cjs")), str(FORK), h.tcp_front.origin,
-             str(tmp_path / "message.txt")],
-            capture_output=True, text=True, timeout=240, check=False)
-        got = json.loads((run.stdout.strip().splitlines() or ["{}"])[-1])
-        assert "driverError" not in got, got
-        assert got["pageErrors"] == [], got["pageErrors"]
-        assert got["submits"], "the window never sent the message"
-        # Every word as pasted (the window trims the message's ends, as it trims every message).
-        assert {s["text"] for s in got["submits"]} == {message.strip()}
-        assert len({s["submission_id"] for s in got["submits"]}) == 1
-        assert got["answers"] and all("admission_id" in a for a in got["answers"]), got["answers"]
-        assert got["replied"], "no answer came"
-        rows = admissions(h, got["submits"][0]["session_id"])
-        assert [r["request_id"] for r in rows] == [got["submits"][0]["submission_id"]]
+        yield h
     finally:
         h.stop()
+
+
+def send_in_new_tab(h: Hermes, tmp_path: Path, message: str, *, before_send=None, wait_ms: int = 30000) -> dict:
+    """webkit_window.cjs: a new tab, message pasted and sent; before_send() runs just before Enter."""
+    node = shutil.which("node")
+    assert node, "node drives the window"
+    (tmp_path / "message.txt").write_text(message, encoding="utf-8")
+    env = dict(os.environ, NC_WINDOW_HOLD="1" if before_send else "0")
+    proc = subprocess.Popen(
+        [node, str(Path(__file__).with_name("webkit_window.cjs")), str(FORK), h.tcp_front.origin,
+         str(tmp_path / "message.txt"), str(wait_ms)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+    assert proc.stdin is not None and proc.stdout is not None
+    if before_send:
+        line = proc.stdout.readline()
+        assert json.loads(line or "{}").get("event") == "ready", line + (proc.stderr.read() if proc.stderr else "")
+        before_send()
+        proc.stdin.write("go\n")
+        proc.stdin.flush()
+    out, _ = proc.communicate(timeout=wait_ms / 1000 + 180)
+    got = json.loads((out.strip().splitlines() or ["{}"])[-1])
+    assert "driverError" not in got, got
+    return got
+
+
+def admitted_once(h: Hermes, got: dict, message: str) -> None:
+    assert got["pageErrors"] == [], got["pageErrors"]
+    assert got["submits"], "the window never sent the message"
+    # Every word as pasted (the window trims the message's ends, as it trims every message).
+    assert {s["text"] for s in got["submits"]} == {message.strip()}
+    assert len({s["submission_id"] for s in got["submits"]}) == 1, "a resend is the same message under the same id"
+    assert got["replied"], "no answer came"
+    rows = admissions(h, got["submits"][0]["session_id"])
+    assert [r["request_id"] for r in rows] == [got["submits"][0]["submission_id"]], "taken once"
+
+
+def test_a_long_message_in_a_new_tab_is_admitted_once_in_webkit(tmp_path):
+    message = long_message()
+    assert len(message) > 1024
+    with window_hermes(tmp_path) as h:
+        got = send_in_new_tab(h, tmp_path, message)
+        admitted_once(h, got, message)
+        assert got["answers"] and all("admission_id" in a for a in got["answers"]), got["answers"]
+
+
+def test_a_message_sent_on_a_socket_gone_stale_goes_again_on_a_new_one_and_is_taken_once(tmp_path):
+    # The window's socket stays open, but what it sends reaches no one (its other end stopped
+    # reading). The message goes, unanswered; its acknowledgement is waited for, the socket asked
+    # whether it still answers (it does not), dropped, the window reconnects, and the same message
+    # goes again on the new socket: admitted once, answered.
+    message = long_message()
+    with window_hermes(tmp_path) as h:
+        got = send_in_new_tab(h, tmp_path, message, before_send=h.tcp_front.stale, wait_ms=90000)
+        admitted_once(h, got, message)
+        first, last = got["submits"][0], got["submits"][-1]
+        assert len(got["submits"]) >= 2 and got["sockets"] >= 2, got
+        assert got["pings"] >= 1, "the window never asked whether its socket answered"
+        # Waited for its acknowledgement (10 s), then the ping (5 s), not for the heartbeat's 45 s.
+        assert 10000 <= last["at"] - first["at"] < 30000, (first["at"], last["at"])
