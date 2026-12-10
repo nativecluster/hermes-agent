@@ -39,6 +39,7 @@ import { AlertTriangle, ChevronDown, Cpu, Loader2 } from '@/lib/icons'
 import { isSubmitEnter } from '@/lib/ime'
 import { catalogProviderMatches, connectableInProviders, findCatalogProvider } from '@/lib/model-options'
 import { composerServiceTier } from '@/lib/model-status-label'
+import { nativeClusterModelName, onNativeCluster } from '@/lib/native-cluster'
 import { cn } from '@/lib/utils'
 import { $customModels, withCustomModels } from '@/store/custom-models'
 import { setMainModelAssignment } from '@/store/model-assignment'
@@ -1060,7 +1061,12 @@ export function ModelSettings({
       const model = result.model || selectedModel
       setMainModel({ provider, model })
       setSwitchStaleAux(result.stale_aux ?? [])
-      notify({ kind: 'success', title: m.mainAppliedTitle, message: m.mainAppliedMessage(model) })
+      notify({
+        kind: 'success',
+        title: m.mainAppliedTitle,
+        // NativeCluster: the model by its name, as the menus show it.
+        message: m.mainAppliedMessage(onNativeCluster() ? nativeClusterModelName(model) : model)
+      })
 
       // Live UI stores mirror the ACTIVE agent's model; an apply to any other
       // profile or machine must not repaint them.

@@ -1708,6 +1708,11 @@ def _run_conversation_turn(
     agent._held_transforms = held_stream_transforms()
     agent._hold_stream = bool(agent._held_transforms)
 
+    # NativeCluster: the window is the one its host names now for the agent's model, which changes
+    # as Macs join or leave the cluster; read before turn-start compaction measures against it.
+    from hermes_cli import nativecluster_models as _ncm
+    _ncm.follow_window(agent)
+
     # Per-turn setup: build_turn_context mutates ``agent`` and returns the locals the loop reads.
     try:
         _ctx = build_turn_context(

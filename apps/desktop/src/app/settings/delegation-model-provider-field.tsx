@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { getGlobalModelOptions, type ProfileScope, profileScopeKey } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { findCatalogProvider } from '@/lib/model-options'
+import { onNativeCluster } from '@/lib/native-cluster'
 import { cn } from '@/lib/utils'
 import { $customModels, withCustomModels } from '@/store/custom-models'
 
@@ -124,6 +125,9 @@ function ProviderRow({
 }) {
   const { t } = useI18n()
   const s = t.settings.model.subagents
+  // NativeCluster: a subagent thinks on the group's models, the main agent's or
+  // one picked from the cluster's list; no typed model or provider.
+  const nativeCluster = onNativeCluster()
 
   return (
     <ListRow
@@ -139,13 +143,13 @@ function ProviderRow({
             <SelectContent>
               {draft.hasDirectEndpoint && <SelectItem value={DIRECT_VALUE}>{s.direct}</SelectItem>}
               <SelectItem value={INHERIT_VALUE}>{s.inherit}</SelectItem>
-              <SelectItem value={MODEL_ONLY_VALUE}>{s.modelOnly}</SelectItem>
+              {!nativeCluster && <SelectItem value={MODEL_ONLY_VALUE}>{s.modelOnly}</SelectItem>}
               {providers.map(p => (
                 <SelectItem key={p.slug} value={providerItem(p.slug)}>
                   {p.name}
                 </SelectItem>
               ))}
-              <SelectItem value={CUSTOM_PROVIDER_VALUE}>{s.customProvider}</SelectItem>
+              {!nativeCluster && <SelectItem value={CUSTOM_PROVIDER_VALUE}>{s.customProvider}</SelectItem>}
             </SelectContent>
           </Select>
           {draft.mode === CUSTOM_PROVIDER_VALUE && (

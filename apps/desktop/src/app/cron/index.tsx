@@ -951,6 +951,13 @@ function CronJobDetail({
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h3 className="text-[0.95rem] font-semibold tracking-tight text-foreground">{jobTitle(job)}</h3>
             {pills}
+            {/* NativeCluster's words are a sentence ("On the office's main computer"): PanelPill
+                capitalizes each word, so they keep their own case. */}
+            {job.nc_place_words ? (
+              <PanelPill tone="muted">
+                <span className="normal-case">{job.nc_place_words}</span>
+              </PanelPill>
+            ) : null}
           </div>
           {actions}
         </div>

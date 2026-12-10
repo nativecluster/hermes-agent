@@ -2,7 +2,9 @@ import { atom, computed } from 'nanostores'
 
 import { setModeContext } from '@/store/interface-mode'
 
-type OnboardingSurface = 'intro' | 'onboarding' | 'setup-guide'
+// 'first-screen': NativeCluster's sign-in and model screen, before the guided setup
+// (store/native-cluster-sign-in.ts).
+type OnboardingSurface = 'first-screen' | 'intro' | 'onboarding' | 'setup-guide'
 
 const EMPTY: ReadonlySet<OnboardingSurface> = new Set()
 

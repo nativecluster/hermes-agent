@@ -43,6 +43,21 @@ describe('SettingsProfileScope', () => {
     expect(container.textContent).toBe('')
   })
 
+  it("renders nothing on NativeCluster, whose gateway serves the person's own profile alone", () => {
+    // Found 2026-11-02 upgrading Hermes 0.21.6 to 0.22.7 on NativeCluster: 0.21's
+    // setup left a hermes-setup profile, and choosing it showed the default's
+    // model while every read and write of it was refused (profile_scope_mismatch).
+    $profiles.set([profile('default', true), profile('hermes-setup')])
+    Object.defineProperty(window, 'hermesDesktop', { configurable: true, value: { nativeCluster: true } })
+
+    try {
+      const { container } = render(<SettingsProfileScope />)
+      expect(container.textContent).toBe('')
+    } finally {
+      Reflect.deleteProperty(window, 'hermesDesktop')
+    }
+  })
+
   it('selecting another profile sets the shared override; re-selecting the active clears it', () => {
     $profiles.set([profile('default', true), profile('coder')])
 

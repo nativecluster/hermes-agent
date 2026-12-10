@@ -1,0 +1,13 @@
+#!/bin/sh
+# The program NativeCluster starts. It answers `hermes manifest` itself, so
+# that step needs no Python, and runs Hermes with the Python the package
+# carries: -I keeps this Mac's Python settings out, -B writes no bytecode
+# beside the code (the app's folder is read-only once installed).
+here=$(cd "$(dirname "$0")" && pwd)
+if [ "$1" = "manifest" ]; then
+	exec cat "$here/nc-app.json"
+fi
+# Work in the app's own data folder: the folder the host started it in may
+# be one the sandbox lets it not even name, and Hermes asks where it is.
+cd "${NC_APP_DATA:?}" || exit 1
+exec "$here/python/bin/python3" -I -B "$here/nc_main.py" "$@"

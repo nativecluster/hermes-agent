@@ -8,7 +8,8 @@ interface ModelCatalogFooterProps {
   addCustomModelAction: string
   editModels: string
   footer: ReactNode
-  onAddCustomModel: () => void
+  /** Absent: no custom model can be added here (NativeCluster offers its group's models alone). */
+  onAddCustomModel?: () => void
   onEditModels: () => void
   slugEntry: boolean
 }
@@ -30,16 +31,18 @@ export function ModelCatalogFooter({
     <>
       <DropdownMenuSeparator className="mx-0" />
       {footer}
-      <DropdownMenuItem
-        className={cn(dropdownMenuRow, 'text-(--ui-text-tertiary)', slugEntry && 'text-foreground')}
-        onSelect={event => {
-          event.preventDefault()
-          onAddCustomModel()
-        }}
-      >
-        <Codicon name="add" size="0.75rem" />
-        {addCustomModelAction}
-      </DropdownMenuItem>
+      {onAddCustomModel ? (
+        <DropdownMenuItem
+          className={cn(dropdownMenuRow, 'text-(--ui-text-tertiary)', slugEntry && 'text-foreground')}
+          onSelect={event => {
+            event.preventDefault()
+            onAddCustomModel()
+          }}
+        >
+          <Codicon name="add" size="0.75rem" />
+          {addCustomModelAction}
+        </DropdownMenuItem>
+      ) : null}
       <DropdownMenuItem className={cn(dropdownMenuRow, 'text-(--ui-text-tertiary)')} onSelect={onEditModels}>
         <Codicon name="settings-gear" size="0.75rem" />
         {editModels}

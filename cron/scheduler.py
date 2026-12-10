@@ -3854,11 +3854,16 @@ def create_job_with_scheduler_registration(**kwargs) -> dict:
     from cron.jobs import create_job
     from cron.scheduler_provider import effective_cron_scheduler
 
+    provider = effective_cron_scheduler()
+    check = getattr(provider, "check_new_job", None)
+    refusal = check(kwargs) if callable(check) else None
+    if refusal:
+        raise ValueError(refusal)
     job = create_job(**kwargs)
     if not job.get("enabled", True):
         return job
     try:
-        effective_cron_scheduler().register_job(job)
+        provider.register_job(job)
     except Exception as exc:
         raise CronSchedulerRegistrationError(job, exc) from exc
     return job

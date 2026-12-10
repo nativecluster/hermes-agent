@@ -1,7 +1,7 @@
 ---
 name: google-workspace
 description: "Gmail, Calendar, Drive, Docs, Sheets via gws CLI or Python."
-version: 1.2.0
+version: 1.3.0
 author: Nous Research
 license: MIT
 platforms: [linux, macos, windows]
@@ -15,11 +15,19 @@ metadata:
     tags: [Google, Gmail, Calendar, Drive, Sheets, Docs, Contacts, Email, OAuth]
     homepage: https://github.com/NousResearch/hermes-agent
     related_skills: [himalaya]
+    # The hosted connectors that reach the same apps with no Google Cloud client of the user's
+    # own; while they are on, a scheduled job that loads this skill is not blocked for want of
+    # the credential files above.
+    connectors: [gmail, googlecalendar, googledrive, googledocs]
 ---
 
 # Google Workspace
 
 Gmail, Calendar, Drive, Contacts, Sheets, and Docs — through Hermes-managed OAuth and a thin CLI wrapper. When `gws` is installed, the skill uses it as the execution backend for broader Google Workspace coverage; otherwise it falls back to the bundled Python client implementation.
+
+## Hosted connectors first
+
+Hermes's hosted connectors may already reach Gmail, Google Calendar, Google Drive and Google Docs, with no Google Cloud client. Before any setup below, check with `manage_connections` (action `status`). For each of those apps it lists as connected, find its tools with `tool_search` (the app's slug plus an action, for example `gmail fetch emails` or `googlecalendar list events`), `tool_describe` the ones you need, and call them through `tool_call`; skip this skill's OAuth setup and scripts for that app. `references/daily-brief.md` works on either route. Use the setup below only for an app that is not connected there and only when the user wants this skill's own Google sign-in; a scheduled job never starts it.
 
 ## References
 

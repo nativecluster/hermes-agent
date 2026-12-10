@@ -671,6 +671,8 @@ export function useComposerActions({
         // Multi-select in one dialog (HADESK-593): native uses multiSelections,
         // the browser file input needs the flag or it clamps to one file.
         multiple: true,
+        // NativeCluster's bridge copies the Attach menu's picks into the Files folder Hermes reads.
+        attach: true,
         filters: [
           {
             name: t.composer.images,
@@ -824,7 +826,9 @@ export function useComposerActions({
           // Multi-select in one dialog (HADESK-593); the browser input honors
           // this flag, native maps it to multiSelections.
           multiple: true,
-          directories: kind === 'folder'
+          directories: kind === 'folder',
+          // NativeCluster's bridge copies the Attach menu's picks into the Files folder Hermes reads.
+          attach: true
         })
       } catch (err) {
         // As in pickImages: the browser stages a pick before returning its path, and a refused

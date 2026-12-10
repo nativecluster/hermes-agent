@@ -1,0 +1,10 @@
+name: nativecluster
+description: >-
+  NativeCluster — Hermes's cron jobs on the clock of a group's always-on
+  main. The agent computes each job's next-fire time and asks NativeCluster's
+  host for a one-shot schedule then; the host wakes the app at that time, and
+  the job runs here as its person's background work, every model call in
+  NativeCluster's one line. Inert unless cron.provider=nativecluster inside
+  NativeCluster.
+version: 1.0.0
+author: NativeCluster

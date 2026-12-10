@@ -48,6 +48,7 @@ import { triggerHaptic } from '@/lib/haptics'
 import { isSubmitEnter } from '@/lib/ime'
 import { catalogProviderMatches, modelOptionsQueryKey, requestModelOptions } from '@/lib/model-options'
 import { displayModelName, modelDisplayParts } from '@/lib/model-status-label'
+import { onNativeCluster } from '@/lib/native-cluster'
 import { accountResetMs, formatReset, modelResetMs } from '@/lib/provider-limit'
 import { reasoningEffortLabel } from '@/lib/reasoning-effort'
 import { foldIncludes, normalize } from '@/lib/text'
@@ -923,7 +924,8 @@ export function ModelCatalogMenu({
         addCustomModelAction={copyPicker.addCustomModelAction}
         editModels={copy.editModels}
         footer={footer}
-        onAddCustomModel={addCustomModelEntry}
+        // NativeCluster: the group's models are the only ones; there is no slug to add.
+        onAddCustomModel={onNativeCluster() ? undefined : addCustomModelEntry}
         onEditModels={() => setModelVisibilityOpen(true)}
         slugEntry={slugEntry}
       />

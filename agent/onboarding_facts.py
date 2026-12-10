@@ -29,7 +29,13 @@ def read_facts(*, facts_source: str = "local", locale: str | None = None) -> Fac
 
 def suggested_name() -> str | None:
     """The OS account's real name for the name card. It goes to the card only: the model sees it
-    when the user picks it."""
+    when the user picks it. On NativeCluster (NC_HERMES=1) none: there Hermes runs for one of a
+    group's people on a Mac that may be another's, whose account name is not theirs, so the card
+    asks (Pablo, 2026-10-27: "Let's remove the Hermes name suggestion")."""
+    import os
+
+    if os.environ.get("NC_HERMES") == "1":
+        return None
     from hermes_platform.host.summary import summary
 
     return summary()["full_name"]

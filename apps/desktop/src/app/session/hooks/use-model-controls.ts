@@ -15,6 +15,7 @@ import {
 } from '@/lib/model-options'
 import { isTimeoutError } from '@/lib/with-timeout'
 import { noteQueuedLaunchPick } from '@/store/composer-queued-pick'
+import { keepPickOnNativeCluster } from '@/store/native-cluster-pick'
 import { notify, notifyError } from '@/store/notifications'
 import { $activeGatewayProfile } from '@/store/profile'
 import {
@@ -522,6 +523,17 @@ export function useModelControls({
         cacheSelection(snapshot.provider, snapshot.model)
       }
 
+      // NativeCluster: an applied pick is the person's model, saved as Settings → Model saves it
+      // (store/native-cluster-pick.ts); new chats then follow it as the default, never a pick the
+      // window holds (whose provider a live session's runtime class overwrites).
+      const keepPick = () => {
+        if (touchesPrimary) {
+          void keepPickOnNativeCluster(selection.provider, selection.model).then(
+            saved => saved && applySavedMainModel(selection.provider, selection.model)
+          )
+        }
+      }
+
       paintSelection()
       cacheSelection(selection.provider, selection.model)
 
@@ -529,6 +541,7 @@ export function useModelControls({
       // (not the runtime display) and applies it as that session's override.
       if (!liveSessionId) {
         bumpModelPickEpoch(modelPickKey('draft', cacheOwnerConnectionId, liveGatewayProfile))
+        keepPick()
 
         return true
       }
@@ -749,6 +762,9 @@ export function useModelControls({
               }
 
               finishSwitch(confirmedResult, retryToken ?? pickToken)
+              // A pick confirmed in the dialog is kept as one that needed none is (NativeCluster,
+              // 2026-11-18: a confirmed pick was lost when Hermes was opened again).
+              keepPick()
             },
             rollback: err => {
               if (retryToken === null) {
@@ -777,6 +793,7 @@ export function useModelControls({
 
         handleApplied(pickToken, result)
         finishSwitch(result, pickToken)
+        keepPick()
 
         return true
       } catch (err) {
@@ -787,6 +804,7 @@ export function useModelControls({
         // path — they answer `deferred`.
         if (isBusySessionModelSwitch(err)) {
           handleApplied(pickToken)
+          keepPick()
 
           return true
         }
@@ -809,7 +827,16 @@ export function useModelControls({
         return false
       }
     },
-    [cacheOwnerConnectionId, cacheProfile, copy, queryClient, requestGateway, t, updateModelOptionsCache]
+    [
+      applySavedMainModel,
+      cacheOwnerConnectionId,
+      cacheProfile,
+      copy,
+      queryClient,
+      requestGateway,
+      t,
+      updateModelOptionsCache
+    ]
   )
 
   return { applySavedMainModel, followDefaultModel, refreshCurrentModel, selectModel }

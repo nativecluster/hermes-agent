@@ -21,6 +21,10 @@ export interface CronJob {
   live_execution?: CronJobExecution | null
   model?: null | string
   name?: null | string
+  // NativeCluster: where the job runs ('main', 'waiting', 'here') and the
+  // words its pill shows ("On the office's main computer").
+  nc_place?: null | string
+  nc_place_words?: null | string
   next_run_at?: null | string
   no_agent?: boolean
   profile?: string

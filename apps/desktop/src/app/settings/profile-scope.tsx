@@ -2,6 +2,7 @@ import { useStore } from '@nanostores/react'
 import { createContext, useContext, useEffect } from 'react'
 
 import { useI18n } from '@/i18n'
+import { onNativeCluster } from '@/lib/native-cluster'
 import { cn } from '@/lib/utils'
 import { activeGatewayConnectionId } from '@/store/gateway'
 import { $activeGatewayProfile, $profiles, normalizeProfileKey, profileLabel, refreshProfiles } from '@/store/profile'
@@ -94,7 +95,10 @@ export function SettingsProfileScope({ className }: { className?: string }) {
     }
   }, [owner])
 
-  if (owner || profiles.length < 2) {
+  // NativeCluster: Hermes's gateway answers each person for their own profile
+  // alone (any other is profile_scope_mismatch), so settings edit that one; a
+  // profile left by Hermes 0.21's setup (hermes-setup) is no choice.
+  if (owner || profiles.length < 2 || onNativeCluster()) {
     return null
   }
 

@@ -13,6 +13,10 @@ def _configured_timeout(provider_id: str, model: str | None, model_key: str, pro
     """Per-model ``providers.<id>.models.<model>.<model_key>`` wins over ``providers.<id>.<provider_key>``."""
     if not provider_id:
         return None
+    # NativeCluster: every spelling of the group's provider reads its entry (hermes_cli/nativecluster_models.py).
+    from hermes_cli import nativecluster_models
+    if nativecluster_models.names_ours(provider_id):
+        provider_id = nativecluster_models.KEY
     try:
         from hermes_cli.config import load_config_readonly
         config = load_config_readonly()

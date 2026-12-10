@@ -13,6 +13,7 @@ import {
   isFreeTierSurface,
   scheduledRetryDelayMs
 } from './error-surface'
+import { NATIVE_CLUSTER_PROVIDER, NATIVE_CLUSTER_ROUTE_FAILURE, onNativeCluster } from './native-cluster'
 
 export interface ErrorCardText {
   title: string
@@ -33,6 +34,10 @@ export function errorModelName(surface?: ErrorSurface | null): string {
 /** The failing provider's display name for copy — the descriptor's label,
  *  else its id, else the generic "the AI service". */
 export function errorProviderName(thread: Translations['assistant']['thread'], surface?: ErrorSurface | null): string {
+  if (onNativeCluster()) {
+    return NATIVE_CLUSTER_PROVIDER
+  }
+
   return surface?.providerLabel || surface?.provider || thread.errorGenericProvider
 }
 
@@ -42,6 +47,11 @@ export function errorCardText(
 ): ErrorCardText {
   const provider = errorProviderName(thread, surface)
   const model = errorModelName(surface)
+
+  // NativeCluster: no sign-in of the person's is in play (lib/native-cluster.ts).
+  if (onNativeCluster() && (surface?.layer === 'auth' || surface?.code === 'auth' || surface?.code === 'auth_permanent')) {
+    return { ...NATIVE_CLUSTER_ROUTE_FAILURE }
+  }
 
   // A credential rejection is worded by HOW the provider is credentialed
   // (key vs sign-in), which the code alone (`auth`) cannot tell.

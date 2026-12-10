@@ -23,6 +23,7 @@ import type { GatewayRequester } from '@/lib/yolo-session'
 import { ackFreeTierNotice } from './free-tier'
 import { activeGatewayConnectionId } from './gateway'
 import { $gatewayReadyAt } from './live-sync'
+import { $nativeClusterSignIn, nativeClusterFirstScreenDone } from './native-cluster-sign-in'
 import { clearFreeTierIntro } from './onboarding'
 import { $decideExit } from './onboarding-intro'
 import { $onboardingPhase } from './onboarding-phase'
@@ -304,18 +305,50 @@ async function readAndStart(
     const state = await request<OnboardingRunStateResult>('onboarding.state', params, NO_DEADLINE)
     disarm()
 
-    if (!released && currentMode === modeGeneration && !$setupGuideOnboarding.get() && state.run && state.eligible) {
-      await startOnboarding(request, resume, { ...options, freshLaunch: options?.freshLaunch ?? true })
+    // NativeCluster: its first screen (the sign-in, then the model) comes before the guided setup,
+    // whose chat starts with the tools the sign-in brings. It holds the other first-run surfaces
+    // (its presence) and lifts the connecting overlay (the decision) while it is up.
+    if (!released && $nativeClusterSignIn.get() !== 'done') {
+      setOnboardingSurfaceActive('first-screen', true)
+      markOnboardingDecided()
+
+      try {
+        await nativeClusterFirstScreenDone()
+        await settleOnboarding(request, resume, state, currentMode, options)
+      } finally {
+        setOnboardingSurfaceActive('first-screen', false)
+      }
+
+      return
     }
 
-    if (currentMode === modeGeneration && !$setupGuideOnboarding.get() && !state.run) {
-      endOnboarding('done')
-    }
+    await settleOnboarding(request, resume, state, currentMode, options, released)
   } catch (error) {
     console.warn('[onboarding] state could not be read', error)
   } finally {
     disarm()
     markOnboardingDecided()
+  }
+}
+
+/** Start the run the backend says is due, or end one it no longer has, unless the mode changed or the
+ *  setup guide took over since the read. */
+async function settleOnboarding(
+  request: OnboardingRequest,
+  resume: OnboardingResume,
+  state: OnboardingRunStateResult,
+  currentMode: number,
+  options?: StartOptions,
+  released = false
+): Promise<void> {
+  if (currentMode !== modeGeneration || $setupGuideOnboarding.get()) {
+    return
+  }
+
+  if (!state.run) {
+    endOnboarding('done')
+  } else if (!released && state.eligible) {
+    await startOnboarding(request, resume, { ...options, freshLaunch: options?.freshLaunch ?? true })
   }
 }
 

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Hermes's own command line, as `hermes` in this person's terminals on
+# NativeCluster (nc_main.py puts this folder first on the PATH they get): the
+# package's Python, isolated (-I: no PYTHONPATH, and never a folder where it
+# runs, such as a `nativecluster` folder in Files, standing in for the kit),
+# with Hermes's source and NativeCluster's kit first on its path, in the
+# person's own Hermes home (HERMES_HOME, from the terminal's environment).
+here=$(cd "$(dirname "$0")/.." && pwd)
+exec "$here/python/bin/python3" -I -B "$here/nc_cli.py" "$@"

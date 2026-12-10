@@ -489,6 +489,9 @@ declare global {
       /** This machine's shared UI preferences store (#145213): preload IPC natively,
        *  `/api/ui-preferences` on the Webapp. */
       uiPreferences?: UiPreferencesBridge
+      /** NativeCluster: Hermes runs on a group's own Macs, its models the
+       *  group's (lib/native-cluster.ts). */
+      nativeCluster?: boolean
       setTranslucency?: (payload: TranslucencyState) => void
       setKeepAwake?: (mode: KeepAwakeMode) => void
       onKeepAwakeOffer?: (callback: () => void) => () => void
@@ -2044,6 +2047,11 @@ export interface HermesSelectPathsOptions {
   /** Backend profile that produced defaultPath; Electron uses it for WSL gating. */
   profile?: string
   filters?: Array<{ name: string; extensions: string[] }>
+  /** The pick is for the composer's attachments. A shell whose agent cannot
+   *  read the person's own files by path (NativeCluster's bridge) copies such
+   *  a pick to where it can and answers those paths; a folder picked to work
+   *  in (a project, the working folder) is never copied. Electron ignores it. */
+  attach?: boolean
 }
 
 export interface BackendExit {

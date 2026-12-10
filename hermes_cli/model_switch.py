@@ -1842,6 +1842,13 @@ def model_selection_config_updates(result: ModelSwitchResult, current_model_cfg:
                 model_cfg.get("default") or model_cfg.get("model"), result.new_model,
                 model_cfg.get("base_url"), result.base_url, model_cfg.get("provider"), result.target_provider):
             updates["context_length"] = None
+    # NativeCluster: picking one of the group's models gives the agent the window the host names
+    # for it, which Settings → Model shows, and marks the model the person's pick, which each
+    # start keeps while the group offers it (hermes_cli/nativecluster_models.py).
+    from hermes_cli import nativecluster_models as _ncm
+    if _ncm.enabled() and _ncm.is_ours(result.target_provider, result.base_url):
+        updates["context_length"] = _ncm.context_length(result.new_model)
+        updates[_ncm.PICK_KEY] = result.new_model
     target = str(result.target_provider or "").strip().lower()
     route_changed = selection_route_changed(model_cfg, result)
     from hermes_cli.runtime_provider import _resolves_to_custom  # ollama / vllm aliases keep their key pointer too

@@ -1232,7 +1232,7 @@ def parse_context_limit_from_error(error_msg: str) -> Optional[int]:
         r'max_model_len\s*(?:is\s*)?[:=(]?\s*(\d{4,})',  # vLLM: "max_model_len 32768", "=32768", ": 32768", "(32768)", "is 32768"
         r'maximum model length\s*(?:is\s*)?[:=(]?\s*(\d{4,})',  # vLLM alt: "maximum model length 131072", "... is 131072"
         r'(?:max(?:imum)?|limit)\s*(?:context\s*)?(?:length|size|window)?\s*(?:is|of|:)?\s*(\d{4,})',
-        r'context\s*(?:length|size|window)\s*(?:is|of|:)?\s*(\d{4,})',
+        r'context\s*(?:length|size|window|holds)\s*(?:is|of|:)?\s*(\d{4,})',  # NativeCluster: "the context holds 65536"
         r'(\d{4,})\s*(?:token)?\s*(?:context|limit)',
         r'>\s*(\d{4,})\s*(?:max|limit|token)',  # "250000 tokens > 200000 maximum"
         r'(\d{4,})\s*(?:max(?:imum)?)\b',  # "200000 maximum"
@@ -2191,6 +2191,13 @@ def get_model_context_length(
     probe, Ollama); 4 Anthropic /v1/models (API keys only); 5 provider-aware (profile live
     catalog, Nous, Codex OAuth, GMI, Ollama, OpenRouter live, models.dev); 6 OpenRouter for
     unknown providers; 7 local server; 8 hardcoded defaults; 9 256K fallback."""
+    # NativeCluster: one of the group's models runs in the window the host names for it on the
+    # group's Macs, whatever a catalog says of a model by that name, and whatever model.context_length
+    # pins: there the pin is only the last window the host named (hermes_cli/nativecluster_models.py).
+    from hermes_cli import nativecluster_models as _ncm
+    _nc_window = _ncm.group_window(model, provider, base_url, config_context_length)
+    if _nc_window:
+        return _nc_window
     # 0. Explicit config override — user knows best
     if isinstance(config_context_length, int) and config_context_length > 0:
         return config_context_length

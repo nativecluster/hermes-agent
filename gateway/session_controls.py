@@ -1163,6 +1163,9 @@ class AuthorityConnection:
                     from gateway.session_viewer_close import arm_detached_orphan_close
                     for session_id in self.handed_back:
                         await arm_detached_orphan_close(self.authority, session_id)
+            # NativeCluster: the window's own work stops once no window watches it (gateway/nativecluster_close.py).
+            from gateway.nativecluster_close import stop_unwatched_later
+            stop_unwatched_later(self, list(self.subscriptions))
         finally:
             self._release()
 

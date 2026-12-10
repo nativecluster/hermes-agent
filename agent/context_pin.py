@@ -89,6 +89,12 @@ def advertised_context_length(model: str, base_url: str = "") -> Optional[int]:
         DEFAULT_CONTEXT_LENGTHS, _load_model_metadata_disk_cache, _longest_key_match,
         _strip_provider_prefix, get_cached_context_length,
     )
+    # NativeCluster: the provider is the group's own Macs, and the window it advertises is the one
+    # its host names for the model (hermes_cli/nativecluster_models.py), never this catalog's figure
+    # for a hosted model of that family ("qwen" 131,072, "gemma4" 256,000), which no Mac serves.
+    from hermes_cli import nativecluster_models as ncm
+    if ncm.enabled() and ncm.is_ours(base_url=base_url):
+        return ncm.window_for(str(model or "")) or None
     model = _strip_provider_prefix(str(model or ""))
     if not model:
         return None
@@ -108,6 +114,11 @@ def warn_once_on_pin_disagreement(model: str, base_url: str, config_context_leng
     """Log ONE warning per (model, pin) when ``model.context_length`` disagrees with the
     advertised window. Returns True when the warning fired (the pin still wins)."""
     if not is_context_pinned(config_context_length, config_context_length):
+        return False
+    # NativeCluster: the window its host names wins over model.context_length, only the last one the
+    # host named (hermes_cli/nativecluster_models.py group_window): no pin wins, nothing to warn of.
+    from hermes_cli import nativecluster_models as ncm
+    if ncm.enabled() and ncm.is_ours(base_url=base_url):
         return False
     advertised = advertised_context_length(model, base_url)
     if not advertised or advertised == config_context_length:

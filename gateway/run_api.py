@@ -300,28 +300,40 @@ async def start_gateway_api(runner, *, host: str = "127.0.0.1", port: int = 0, w
     # Lifespan off: the dashboard's own lifespan runs when it is mounted (GatewayDashboardMount).
     config, server = build_listener_server(mount, host, port, auth_required=state.auth_required,
                                            timeout_graceful_shutdown=5, lifespan="off")
-    family, kind, proto, _, address = socket.getaddrinfo(
-        host, port, type=socket.SOCK_STREAM,
-    )[0]
-    listener = _listener_socket(family, kind, proto, port,
-                                dual_stack=family == socket.AF_INET6 and address[0] == "::")
+    # NativeCluster: a host that serves this process on a socket of its own hands it over, with
+    # what stands before the API there (hermes_cli/embedded_gateway.py); no port of its own.
+    from hermes_cli import embedded_gateway
+    hosted = embedded_gateway.listener()
+    if hosted is not None:
+        # A copy of it: the server closes its socket as it stops, and the gateway starts again
+        # on the host's socket after a restart (a messaging platform's token saved).
+        listener, wrap = hosted[0].dup(), hosted[1]
+    else:
+        family, kind, proto, _, address = socket.getaddrinfo(
+            host, port, type=socket.SOCK_STREAM,
+        )[0]
+        listener = _listener_socket(family, kind, proto, port,
+                                    dual_stack=family == socket.AF_INET6 and address[0] == "::")
     _ACTIVE_RUNNER = runner
     companion = None
     try:
-        _bind_primary(listener, address, state.loopback_companion)
-        if port:
-            # Under SO_REUSEADDR another socket may bind a fixed port too, and the first to listen
-            # owns it. Listening now settles that before the dashboard mounts, so a lost race falls
-            # back at once instead of after the mount is up.
-            listener.listen(config.backlog)
+        if hosted is None:
+            _bind_primary(listener, address, state.loopback_companion)
+            if port:
+                # Under SO_REUSEADDR another socket may bind a fixed port too, and the first to listen
+                # owns it. Listening now settles that before the dashboard mounts, so a lost race falls
+                # back at once instead of after the mount is up.
+                listener.listen(config.backlog)
         listener.setblocking(False)
-        state.bound_port = listener.getsockname()[1]
-        if state.loopback_companion:
+        state.bound_port = listener.getsockname()[1] if hosted is None else 0
+        if hosted is None and state.loopback_companion:
             companion = _companion_socket(state.loopback_companion, state.bound_port, config.backlog)
         # Loading the ASGI graph may fail too; it owns the same bound socket.
         if not config.loaded:
             config.load()
         config.loaded_app = GatewayRuntimeAPI(config.loaded_app, runner, mount)
+        if hosted is not None:
+            config.loaded_app = wrap(config.loaded_app)
         # A gated listener needs the dashboard's auth providers (and refuses to start without one);
         # an already-imported dashboard costs nothing to mount now; the Webapp serves its page and
         # mints launch links from the start.
@@ -361,7 +373,8 @@ async def start_gateway_api(runner, *, host: str = "127.0.0.1", port: int = 0, w
     return GatewayAPIHandle(
         # The address the socket bound, never a name: native clients accept only a numeric loopback
         # origin, and ``localhost`` may resolve to either family.
-        api_origin=dial_origin(listener.getsockname()[0], state.bound_port),
+        # A host's unix socket has a path for a name, no address to dial: the configured host stands in.
+        api_origin=dial_origin(listener.getsockname()[0] if hosted is None else host, state.bound_port),
         server=server, task=task, app=mount, socket=listener, companion=companion,
     )
 

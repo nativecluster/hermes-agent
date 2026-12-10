@@ -11,6 +11,7 @@ import { getElevenLabsVoices, getHermesConfigSchema } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { triggerHaptic } from '@/lib/haptics'
 import { isSubmitEnter } from '@/lib/ime'
+import { onNativeCluster } from '@/lib/native-cluster'
 import { asText } from '@/lib/text'
 import { confirm } from '@/store/confirm'
 import { $activeConnectionId } from '@/store/connections'
@@ -356,6 +357,30 @@ function ConfigSettingsInner({
     pending.baseline = loadedConfig
     savedDiscoverySignatureRef.current = repoDiscoveryPolicySignature(repoDiscoveryPolicyFromConfig(loadedConfig))
     setConfig(loadedConfig)
+  }, [loadedConfig, draft])
+
+  // NativeCluster: a main model applied on this page gives the agent that
+  // model's window (hermes_cli/nativecluster_models.py), saved beside it; the
+  // window field takes it from the refetched record, as the page opened afresh
+  // would, unless the person is changing it here.
+  // A draft with unsaved edits adopts no refetch (above), so the window is taken alone: into the
+  // baseline, so no later save writes the old one back, and into the field unless it is being edited.
+  useEffect(() => {
+    const pending = draft.current
+    const before = pending?.baseline.model_context_length
+    const length = loadedConfig?.model_context_length
+
+    if (!onNativeCluster() || !pending || length === undefined || length === before) {
+      return
+    }
+
+    pending.baseline = { ...pending.baseline, model_context_length: length }
+
+    if (pending.config.model_context_length === before) {
+      pending.config = { ...pending.config, model_context_length: length }
+    }
+
+    setConfig(prev => (prev && prev.model_context_length === before ? { ...prev, model_context_length: length } : prev))
   }, [loadedConfig, draft])
 
   // A profile switch invalidates (but doesn't clear) the shared config query, so
