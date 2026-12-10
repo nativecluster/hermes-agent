@@ -33,6 +33,17 @@ describe('custom models', () => {
     expect(customModelCandidate('two words', providers)).toBeNull()
   })
 
+  it('offers none on NativeCluster, whose menus list the group\'s models alone', () => {
+    const desktop = window.hermesDesktop
+    window.hermesDesktop = { nativeCluster: true } as unknown as Window['hermesDesktop']
+
+    try {
+      expect(customModelCandidate('acme/model-x', [provider('nativecluster', ['agent/gemma'])])).toBeNull()
+    } finally {
+      window.hermesDesktop = desktop
+    }
+  })
+
   it('appends each remembered id under its own provider and keeps the input when nothing applies', () => {
     const providers = [provider('openrouter', ['openai/gpt-5']), provider('nous', ['hermes-4'])]
 

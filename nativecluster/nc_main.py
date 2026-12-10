@@ -89,6 +89,14 @@ ATTACH_PATH = "/nc/attach"
 # (NativeCluster's host, POST /nc/v1/hand; docs/plans/jobs-on-the-main.md).
 HAND_PATH = "/nc/v1/hand"
 HAND_MAX = 256 * 1024
+# The window's own preferences (layout, accent, density, the order of its agents, and which of
+# Hermes's welcome and tips the person has seen): Hermes keeps them in its machine's preferences
+# file, which native Desktop reaches through its preload and a browser through Hermes's Webapp. The
+# web view NativeCluster opens Hermes in keeps nothing between opens, and the surface Hermes serves
+# here offers no such route, so nc-bridge.js reaches the person's own file (the root of their
+# HERMES_HOME, hermes_cli/ui_preferences.py) here, and the page is served with it (_desktop).
+PREFERENCES_PATH = "/nc/ui-preferences"
+PREFERENCES_MAX = 4 * 1024 * 1024
 CONVERSATION_ID = re.compile(r"[A-Za-z0-9_.:-]{1,80}")
 LOOPBACK = b"127.0.0.1"
 
@@ -589,6 +597,8 @@ class Front:
             self._starts_turn(scope, await _conversation_of(receive))
             await send({"type": "http.response.start", "status": 204, "headers": []})
             return await send({"type": "http.response.body", "body": b""})
+        if kind == "http" and path == PREFERENCES_PATH:
+            return await self._preferences(scope, receive, send)
         if kind == "http" and path == ATTACH_PATH and self.files:
             from hermes_cli import nativecluster_attach
 
@@ -625,10 +635,49 @@ class Front:
                 headers.append((b"x-hermes-gateway-ticket", ticket.encode("latin-1")))
         return await self.app(inner, receive, send)
 
+    async def _preferences(self, scope, receive, send):
+        """The person's window preferences (PREFERENCES_PATH): GET reads them, PATCH changes them as
+        Hermes's own /api/ui-preferences does ({"values", "bases", "seed"})."""
+        from hermes_cli import ui_preferences
+
+        method = scope.get("method")
+        try:
+            if method == "GET":
+                return await self._json(send, 200, await asyncio.to_thread(ui_preferences.read_preferences))
+            if method != "PATCH":
+                return await self._json(send, 405, {"detail": "GET or PATCH"})
+            body, more = b"", True
+            while more:
+                msg = await receive()
+                body += msg.get("body", b"")
+                more = msg.get("more_body", False)
+                if len(body) > PREFERENCES_MAX:
+                    return await self._json(send, 413, {"detail": "Too large"})
+            patch = json.loads(body or b"{}")
+            values, bases = patch.get("values") or {}, patch.get("bases") or None
+            if not isinstance(values, dict) or not (bases is None or isinstance(bases, dict)):
+                return await self._json(send, 400, {"detail": "values and bases are objects"})
+            out = await asyncio.to_thread(ui_preferences.write_preferences, values,
+                                          seed=patch.get("seed") is True, bases=bases)
+            return await self._json(send, 200, out)
+        except (ValueError, AttributeError, ui_preferences.PreferencesError) as exc:
+            return await self._json(send, 400, {"detail": str(exc)})
+        except ui_preferences.PreferencesBusy as exc:
+            return await self._json(send, 503, {"detail": str(exc)})
+
     async def _desktop(self, send):
-        """Hermes's desktop interface, its bridge loaded first."""
+        """Hermes's desktop interface, its bridge loaded first, with the person's window preferences
+        (PREFERENCES_PATH) as native Desktop's preload hands them over: before the page's first read."""
+        from hermes_cli import ui_preferences
+
         page = await asyncio.to_thread(Path(DESKTOP, "index.html").read_text, encoding="utf-8")
-        boot = ("<script>window.__NC_BASE__ = {}</script><script src=\"./nc-bridge.js\"></script>".format(json.dumps(nc.base_path()).replace("<", "\\u003c")))
+        try:
+            preferences = await asyncio.to_thread(ui_preferences.read_preferences)
+        except ui_preferences.PreferencesBusy:
+            preferences = None  # the window then reads them itself once it runs
+        boot = ("<script>window.__NC_BASE__ = {}; window.__NC_UI_PREFERENCES__ = {}</script>"
+                "<script src=\"./nc-bridge.js\"></script>").format(
+                    *(json.dumps(v).replace("<", "\\u003c") for v in (nc.base_path(), preferences)))
         page = page.replace("<head>", "<head>" + boot, 1)
         await send({"type": "http.response.start", "status": 200, "headers": [
             (b"content-type", b"text/html; charset=utf-8"), (b"cache-control", b"no-store"),

@@ -1,3 +1,4 @@
+# health: allow FILE_LINES -- NativeCluster's fork: its route guard in resolve_provider_client (helpers reach the group's models alone); splitting upstream's module here would collide with every merge from Nous
 """Shared auxiliary client router for side tasks (compression, search, vision, ...).
 
 Text auto chain: main provider+model → OpenRouter → Nous Portal → custom endpoint →
@@ -138,6 +139,7 @@ from tools.connectors.data_use import bind_session_data_use, session_data_use
 from hermes_cli.config import get_hermes_home
 from hermes_cli.auth import has_usable_secret
 from hermes_cli.config_providers import _canonical_api_mode
+from hermes_cli import nativecluster_models
 from agent.auxiliary_health import (
     _custom_health_base_url, _unhealthy_cache_key, fallback_candidate_quarantine_ttl,
 )
@@ -5186,6 +5188,9 @@ def resolve_provider_client(
             if explicit_base_url and str(explicit_base_url).lower().startswith("moa://"):
                 explicit_base_url = None
                 explicit_api_key = None
+    if not nativecluster_models.offers_aux_route(provider, explicit_base_url):
+        logger.warning("resolve_provider_client: %s is not offered on NativeCluster", original_provider)
+        return None, None
     from agent.auxiliary_local_runtime import bare_llamacpp_endpoint
     local = bare_llamacpp_endpoint(original_provider, explicit_base_url, explicit_api_key)
     if local is not None:

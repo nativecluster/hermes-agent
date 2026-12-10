@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from agent.image_gen_provider import ImageGenProvider
+from hermes_cli import nativecluster_models
 from tools.tool_backend_helpers import NOUS_MANAGED_PROVIDER
 
 logger = logging.getLogger(__name__)
@@ -50,7 +51,11 @@ def _discover() -> None:
 
 
 def _available(name: str):
-    """The registered provider *name* if it exists and has credentials, else ``None``."""
+    """The registered provider *name* if it exists and has credentials, else ``None``. On
+    NativeCluster, none: every one is a hosted image model, and the group's models draw nothing
+    (the ``image_gen`` toolset is off there too), so the desktop's pet picker stays empty."""
+    if nativecluster_models.enabled():
+        return None
     from agent.image_gen_registry import get_provider
 
     provider = get_provider(name)
@@ -96,6 +101,9 @@ def resolve_provider(*, require_references: bool = True, prefer: str | None = No
     Krea backend is available). With *require_references* off, any available active
     provider is accepted (prompt-only base drafts).
     """
+    if nativecluster_models.enabled():
+        # Every image backend is a hosted image model, prompt-only drafts' included (``_available``).
+        raise GenerationError("Hermes draws no pets on NativeCluster: the group's models make no images.")
     _discover()
     from agent.image_gen_registry import get_active_provider
 

@@ -3,9 +3,9 @@
 Hermes Agent by Nous Research (MIT; `LICENSE` at the top of this repository)
 as a NativeCluster app: it runs on a group's own Macs, inside NativeCluster's
 app sandbox, every model call waiting in NativeCluster's one line on the
-group's own models, nothing reaching the internet. This branch
-(`nativecluster`) is release v2026.9.24 plus this folder and two marked
-changes to Hermes's own code (search for "NativeCluster:"):
+group's own models. This branch is Nous's Hermes v1.0.0 (2026-12-08) plus
+this folder and marked changes to Hermes's own code (search for
+"NativeCluster:"), among them:
 
 - `agent/process_bootstrap.py`: every model client is the NativeCluster
   kit's (`nativecluster.transport`), over the host's socket.
@@ -34,12 +34,13 @@ This folder:
   NativeCluster's line is final, its words shown at once
   (`nc_main.py` turns it on in each person's config).
 - `nc-app.json`'s `net.*` planes: the hosts Hermes's sheet before install
-  names (Telegram, web search, the Skills Hub, the MCP catalog's servers).
+  names (Telegram, web search, the Skills Hub, the MCP servers people add).
   From NativeCluster 0.3.7 they limit nothing: Hermes reaches whatever
   server it calls, never this Mac's own services. `mcp-hosts.json` is the
-  catalog's hosts as recorded from each server's OAuth metadata
-  (`dev/probe_mcp_hosts.py`), and `dev/write_planes.py` writes the planes
-  from it.
+  hosts of the servers Hermes's MCP catalog offered until 1.0 removed it
+  (#148223; servers are now added by address), as recorded from each
+  server's OAuth metadata (`dev/probe_mcp_hosts.py`, run in a 0.22 tree),
+  and `dev/write_planes.py` writes the planes from it.
 - `tests/`: the NativeCluster parts' own tests, one command from the fork's
   root: `nativecluster/run-tests.sh` (`PYTHON` names Hermes's test
   environment's Python; `NC_KIT` NativeCluster's `sdk/python/nativecluster`,
@@ -66,6 +67,9 @@ This folder:
     uv export --frozen --no-dev --extra web --extra mcp --extra messaging --extra google \
         --no-emit-project --format requirements-txt -o req.txt
     <python>/bin/python3 -m pip install --require-hashes --no-deps --only-binary=:all: -r req.txt
+    # Hermes's window, as its desktop app builds it (a pnpm workspace from 1.0):
+    pnpm install --frozen-lockfile
+    (cd apps/desktop && pnpm exec vite build --configLoader runner)
     nativecluster/build.sh <out> <python> <nativecluster>/sdk/python/nativecluster
 
 `build.sh` signs the package with our Developer ID (team RM68U4477F, from

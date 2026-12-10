@@ -162,7 +162,7 @@ def _record() -> dict:
     the last answer of each it copied here ("outputs": id → the main's
     stamp)."""
     try:
-        with open(_record_path()) as f:
+        with open(_record_path(), encoding="utf-8-sig") as f:
             rec = json.load(f)
         return rec if isinstance(rec, dict) else {}
     except (OSError, ValueError):
@@ -173,7 +173,7 @@ def _save_record(rec: dict) -> None:
     path = _record_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(rec, f, sort_keys=True)
     os.replace(tmp, path)
 
@@ -759,7 +759,7 @@ def _view(job: dict[str, Any], outputs: bool = True) -> dict:
     if files:
         latest = files[-1]
         try:
-            text = latest.read_text(encoding="utf-8", errors="replace")
+            text = latest.read_text(encoding="utf-8-sig", errors="replace")
         except OSError:
             text = ""
         out["output_at"] = latest.stem

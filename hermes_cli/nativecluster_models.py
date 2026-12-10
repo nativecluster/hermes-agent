@@ -162,6 +162,31 @@ def is_ours(provider: str = "", base_url: str = "") -> bool:
     return named or (base_url or "").strip().rstrip("/") == BASE_URL
 
 
+def refuse_other_route(provider: object, base_url: object, api_mode: object = "") -> None:
+    """On NativeCluster, raise for a model route that is not the group's. Every model call there is
+    the group's own (nc-app.json): the kit's transport takes an OpenAI client to the host whatever
+    its URL, but a client of another SDK (Anthropic's, boto3's, Vertex's), an app-server or ACP
+    process, or MoA's virtual route would reach its vendor around it, for a `/model --provider`,
+    delegation, a cron job's own provider or a fallback edited while running. ValueError, as for a
+    provider disabled in config, so a fallback chain advances. Elsewhere, nothing."""
+    if not enabled():
+        return
+    if str(base_url or "").strip().rstrip("/") == BASE_URL and str(api_mode or "") in ("", "chat_completions"):
+        return
+    raise ValueError(f"provider {provider!r} is not offered on NativeCluster, where Hermes's models are the group's own")
+
+
+def offers_aux_route(provider: str, base_url: object = None) -> bool:
+    """On NativeCluster, whether a helper task's route (auxiliary_client's provider name, already
+    normalised: the group's own reads ``nativecluster``) is the group's: its own name, ``auto``
+    (the main route first, which is the group's), or the group's address. Elsewhere, every route."""
+    if not enabled():
+        return True
+    if base_url:
+        return str(base_url).strip().rstrip("/") == BASE_URL
+    return provider in ("auto", KEY)
+
+
 def names_ours(provider: object) -> bool:
     """On NativeCluster, whether a provider name is one of SPELLINGS: the group's own route,
     never a route change. Elsewhere, never."""

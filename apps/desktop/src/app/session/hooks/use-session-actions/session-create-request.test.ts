@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { JsonRpcGatewayError } from '@hermes/shared'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -122,5 +123,52 @@ describe('createGatewaySession', () => {
     ).rejects.toBe(invalidProjectErr)
     expect(gwCapable).toHaveBeenCalledTimes(1)
     expect(dropped).toEqual([])
+  })
+})
+
+// NativeCluster: a new chat's first message makes its session first, and a create its socket never
+// answered is sent again, the same request (its request_id names the one session Hermes makes),
+// where it waited on a socket gone stale with no word (Hermes 1.0, the window's WebKit tests).
+describe('createGatewaySession on NativeCluster', () => {
+  beforeEach(() => requestGatewayForAgent.mockReset())
+
+  it('sends a create its socket never answered again, the same request, until Hermes answers', async () => {
+    const desktop = window.hermesDesktop
+    window.hermesDesktop = { nativeCluster: true } as unknown as Window['hermesDesktop']
+    const create = { ...params, request_id: 'r-1' }
+
+    requestGatewayForAgent.mockImplementation(async (_c: unknown, _p: unknown, method: string) => {
+      if (method === 'gateway.ping') {
+        return {}
+      }
+
+      if (requestGatewayForAgent.mock.calls.filter(call => call[2] === 'session.create').length === 1) {
+        throw new Error('request timed out: session.create')
+      }
+
+      return { session_id: 's1' }
+    })
+
+    try {
+      await expect(createGatewaySession(route, create, vi.fn())).resolves.toEqual({ session_id: 's1' })
+      const creates = requestGatewayForAgent.mock.calls.filter(call => call[2] === 'session.create')
+      expect(creates.map(call => call[3])).toEqual([create, create])
+      expect(creates.every(call => typeof call[4] === 'number')).toBe(true)
+    } finally {
+      window.hermesDesktop = desktop
+    }
+  })
+
+  it('sends a create with no request_id once, as Hermes sends it', async () => {
+    const desktop = window.hermesDesktop
+    window.hermesDesktop = { nativeCluster: true } as unknown as Window['hermesDesktop']
+    requestGatewayForAgent.mockRejectedValueOnce(new Error('request timed out: session.create'))
+
+    try {
+      await expect(createGatewaySession(route, params, vi.fn())).rejects.toThrow(/request timed out/)
+      expect(requestGatewayForAgent).toHaveBeenCalledOnce()
+    } finally {
+      window.hermesDesktop = desktop
+    }
   })
 })

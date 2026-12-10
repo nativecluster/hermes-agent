@@ -83,7 +83,8 @@ export function customModelSlug(text: string): string | null {
 export function customModelCandidate(search: string, providers: readonly ModelOptionProvider[]): string | null {
   const slug = customModelSlug(search)
 
-  if (!slug) {
+  // NativeCluster: the menus offer the group's models alone, so a search never offers another.
+  if (!slug || onNativeCluster()) {
     return null
   }
 

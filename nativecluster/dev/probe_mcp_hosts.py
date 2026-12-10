@@ -1,4 +1,5 @@
-"""Records the hosts each server in Hermes's MCP catalog (optional-mcps/)
+"""Records the hosts each server in Hermes's MCP catalog (optional-mcps/, until Hermes 1.0
+removed it, #148223: run it in a 0.22 tree)
 needs Hermes itself to reach, for NativeCluster's gate, which opens a
 tunnel only to a host the manifest names: the server, its authorization
 server's metadata, and its token, registration and revocation endpoints

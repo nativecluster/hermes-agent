@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { useI18n } from '@/i18n'
 import { X } from '@/lib/icons'
+import { onNativeCluster } from '@/lib/native-cluster'
 import { evaluateRuntimeReadiness, type RuntimeReadinessResult } from '@/lib/runtime-readiness'
 import { applyAppearance, THEME_MODES } from '@/store/appearance-apply'
 import { freeTierSetupFailure } from '@/store/free-tier'
@@ -27,7 +28,12 @@ import {
   resumeOnboarding,
   saveGuideStep
 } from '@/store/setup-guide'
-import { answerSharedMetricsOffer, type SharedMetricsChoice, type SharedMetricsConsent } from '@/store/shared-metrics'
+import {
+  answerSharedMetricsOffer,
+  type SharedMetricsChoice,
+  type SharedMetricsConsent,
+  sharedMetricsOfferPending
+} from '@/store/shared-metrics'
 import { $setupGuideOnboarding } from '@/store/shell-policy'
 import { useTheme } from '@/themes/context'
 import type { FreeTierStatus } from '@/types/hermes'
@@ -105,7 +111,10 @@ export function SetupGuide({ ctx }: { ctx: OnboardingContext }) {
   const { t } = useI18n()
   const { mode: selectedMode } = useTheme()
   const copy = t.firstRun.guide
-  const step = useStore($guideStep)
+  // NativeCluster: its first screen confirmed the group's model before this guide, so the guide is
+  // its preferences alone; the model step (Nous's free model, another provider) never shows.
+  const storedStep = useStore($guideStep)
+  const step = onNativeCluster() ? 'preferences' : storedStep
   const manual = useStore($desktopOnboarding).manual
   const [scope] = useState(() => $guideScope.get() ?? captureOnboardingScope(ctx.scope ?? ctx.profile))
 
@@ -236,19 +245,23 @@ export function SetupGuide({ ctx }: { ctx: OnboardingContext }) {
         }
       }
 
-      const active = captureOnboardingScope()
-
-      if (active.connectionId === scope.connectionId && active.profile === scope.profile) {
-        completeDesktopOnboarding()
-      }
-
-      // Best-effort and not awaited: the login service never holds anyone out of chat.
-      void autostart.apply()
-
-      // Setup configures its captured owner; it never replaces the foreground
-      // draft or navigation, including after a settings handoff or an agent swap.
-      await finishOnboarding('done')
+      await complete()
     })
+
+  const complete = async () => {
+    const active = captureOnboardingScope()
+
+    if (active.connectionId === scope.connectionId && active.profile === scope.profile) {
+      completeDesktopOnboarding()
+    }
+
+    // Best-effort and not awaited: the login service never holds anyone out of chat.
+    void autostart.apply()
+
+    // Setup configures its captured owner; it never replaces the foreground
+    // draft or navigation, including after a settings handoff or an agent swap.
+    await finishOnboarding('done')
+  }
 
   return (
     <Dialog open={!manual}>
@@ -284,7 +297,7 @@ export function SetupGuide({ ctx }: { ctx: OnboardingContext }) {
             </div>
             <StartupPreferenceSection autostart={autostart} disabled={busy} />
             <p className="text-sm text-muted-foreground">{copy.privacy}</p>
-            {consent?.decided === false && (
+            {sharedMetricsOfferPending(consent) && (
               <div className="grid gap-3">
                 <h2 className="font-medium">{t.sharedMetrics.consentTitle}</h2>
                 <p className="text-sm text-muted-foreground">{t.sharedMetrics.stripBody}</p>
@@ -350,7 +363,10 @@ export function SetupGuide({ ctx }: { ctx: OnboardingContext }) {
               </Button>
             )}
             {step === 'preferences' ? (
-              <Button disabled={busy} onClick={() => void act(() => saveGuideStep('model'))}>
+              <Button
+                disabled={busy}
+                onClick={() => void act(() => (onNativeCluster() ? complete() : saveGuideStep('model')))}
+              >
                 {t.common.continue}
               </Button>
             ) : (

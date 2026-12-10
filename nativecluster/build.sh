@@ -10,11 +10,12 @@
 #   <kit>     NativeCluster's Python kit, sdk/python/nativecluster
 #
 # The package carries its own Python, Hermes's own source (its Python and
-# the files it reads at run time, its MCP catalog and optional skills among
+# the files it reads at run time, its optional skills among
 # them, never its tests or website), Hermes's
-# desktop interface as built web files (apps/desktop/dist: `npm ci`, then
-# `npx vite build` in apps/desktop), the kit, and this folder's launcher,
-# bridge, pages and settings.
+# desktop interface as built web files (apps/desktop/dist: `pnpm install
+# --frozen-lockfile` at the fork's root, then `pnpm exec vite build
+# --configLoader runner` in apps/desktop), the kit, and this folder's
+# launcher, bridge, pages and settings.
 # A package holds no link, so the Python is copied with its links followed,
 # and its other names for its one interpreter (python, python3.14) are
 # scripts that run python3, not two more copies of it.
@@ -77,7 +78,11 @@ rm -rf "$out"
 mkdir -p "$out/src" "$out/vendor"
 cp -RL "$python" "$out/python"
 one_python "$out/python"
-for d in acp_adapter agent assets cron gateway hermes_cli hermes_platform locales optional-mcps optional-skills plugins pm providers skills tools tui_gateway; do
+# Hermes's packages as its own wheel ships them (pyproject.toml's packages.find), with the
+# folders of files it reads at run time (assets, locales and skills).
+for d in acp_adapter agent approval assets bots browser cron gateway hermes_agent hermes_cli hermes_platform \
+	locales optional-skills persistence plugins pm providers session_rules skills speech \
+	terminal_backends tools tui_gateway utils; do
 	cp -R "$fork/$d" "$out/src/$d"
 done
 cp "$fork"/*.py "$fork/SOUL.md" "$out/src/"

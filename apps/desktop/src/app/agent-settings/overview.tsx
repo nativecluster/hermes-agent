@@ -19,6 +19,7 @@ import { OverflowTip } from '@/components/ui/tooltip'
 import type { CronJob, MessagingPlatformsResponse } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { isDesktopToolsetVisible } from '@/lib/desktop-toolsets'
+import { onNativeCluster, shownModelName } from '@/lib/native-cluster'
 import { platformStatusTone } from '@/lib/platform-status'
 import { withTimeout } from '@/lib/with-timeout'
 import { useBots } from '@/plugins/hermes-bots/i18n'
@@ -62,6 +63,8 @@ import { agentOverviewQueries } from './overview-queries'
 import { useAgentSettingsEditorCopy } from './settings-copy'
 import { agentCapabilityCounts } from './settings-counts'
 import { agentConnectionsHref, agentSettingsFullHref } from './settings-routes'
+
+// NativeCluster: the model by its name, as the menus show it (never its raw `agent/<model>` value).
 
 interface AgentOverviewProps {
   onClose: () => void
@@ -323,7 +326,7 @@ export function AgentOverview({ onClose, onOpenChat, owner, profile }: AgentOver
           {row(copy.aiModel, {
             onClick: () => open('model'),
             onRetry: retryConfig,
-            value: value(configValue('model.default') || configValue('model') || '—')
+            value: value(shownModelName(configValue('model.default') || configValue('model')) || '—')
           })}
           {row(copy.memory, {
             description: copy.memoryDescription,
@@ -334,10 +337,12 @@ export function AgentOverview({ onClose, onOpenChat, owner, profile }: AgentOver
               onClick: () => navigate(`${SETTINGS_ROUTE}?tab=usage`),
               value: copy.usageValue(compactNumber(tokenUsage))
             })}
-          {row(copy.providers, {
-            description: copy.providersDescription,
-            onClick: () => navigate(agentPageHref(owner, { kind: 'legacy', section: 'providers' }))
-          })}
+          {/* NativeCluster: the group's models are the one provider. */}
+          {!onNativeCluster() &&
+            row(copy.providers, {
+              description: copy.providersDescription,
+              onClick: () => navigate(agentPageHref(owner, { kind: 'legacy', section: 'providers' }))
+            })}
         </Section>
 
         <Section title={copy.whatItCanUse}>

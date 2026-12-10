@@ -4,8 +4,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { setApiRequestConnection, setApiRequestProfile } from '@/api/client'
 import type * as HermesApi from '@/hermes'
 import { enFirstRun } from '@/i18n/en_first_run'
+import { enSharedMetrics } from '@/i18n/en_shared_metrics'
 import { $composerDraft, $freshDraftKey, mainComposerScope, setComposerDraft } from '@/store/composer'
 import { $localModelsEnabled } from '@/store/local-models-flag'
+import { $nativeClusterSignIn, finishNativeClusterSignIn } from '@/store/native-cluster-sign-in'
 import { $desktopOnboarding, closeManualOnboarding, startManualOnboarding } from '@/store/onboarding'
 import { $setupGuidePhase } from '@/store/onboarding-phase'
 import { markOnboardingDecided } from '@/store/onboarding-presence'
@@ -238,3 +240,73 @@ it.each([false, true])(
     expect(transport.request.mock.calls.some(([method]) => /session\.create|prompt\./.test(method))).toBe(false)
   }
 )
+
+// NativeCluster's first screen confirmed the group's model before the guide (Pablo, 2026-12-10: "keep
+// all model calls local, no cloud calls"): the guide is its preferences alone, with no step offering
+// Nous's free model or another provider, and no offer to share usage stats with Nous.
+it('on NativeCluster is preferences alone: no model step, no free model, no metrics offer', async () => {
+  const desktop = window.hermesDesktop
+  window.hermesDesktop = { ...desktop, nativeCluster: true } as never
+  const base = transport.request.getMockImplementation()!
+  transport.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+    switch (method) {
+      case 'onboarding.state':
+        return { run: true, eligible: true, started: true, step: 'model' }
+
+      case 'shared_metrics.status':
+        return { decided: false, enabled: false }
+
+      case 'free_tier.status':
+        return { enabled: true }
+
+      default:
+        return base(method, params)
+    }
+  })
+
+  try {
+    await decideOnboarding(transport.request as never, true)
+    render(<DesktopOnboardingOverlay enabled profile="default" requestGateway={transport.request as never} />)
+
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    expect(screen.queryByText(enFirstRun.guide.model)).toBeNull()
+    expect(screen.queryByRole('button', { name: enFirstRun.guide.freeModel })).toBeNull()
+    expect(screen.queryByText(enSharedMetrics.consentTitle)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await waitFor(() =>
+      expect(
+        transport.request.mock.calls.some(
+          ([method, params]) => method === 'onboarding.set_run' && params?.run === false && params.mark_profile_offered
+        )
+      ).toBe(true)
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(transport.request.mock.calls.some(([method]) => method === 'free_tier.provision')).toBe(false)
+  } finally {
+    window.hermesDesktop = desktop
+  }
+})
+
+it('on NativeCluster waits for its first screen (the sign-in, then the model) before the guide', async () => {
+  $nativeClusterSignIn.set('checking')
+
+  try {
+    const decided = decideOnboarding(transport.request as never, true)
+    render(<DesktopOnboardingOverlay enabled profile="default" requestGateway={transport.request as never} />)
+    await waitFor(() => expect(transport.request.mock.calls.some(([method]) => method === 'onboarding.state')).toBe(true))
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 50))
+    })
+    // Still checking the sign-in: the guide has not decided to show, so it never flashes up first.
+    expect($setupGuidePhase.get()).not.toBe('shown')
+    expect(screen.queryByText(enFirstRun.guide.model)).toBeNull()
+
+    act(() => finishNativeClusterSignIn())
+    await decided
+    expect($setupGuidePhase.get()).toBe('shown')
+    expect(await screen.findByText(enFirstRun.guide.model)).toBeTruthy()
+  } finally {
+    $nativeClusterSignIn.set('done')
+  }
+})

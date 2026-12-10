@@ -43,6 +43,9 @@ _HOST_NAMES = frozenset({
     # The administrator-managed scope directory (an IT bootstrap override, never in any profile's
     # ``.env``): without it a cold-started gateway loses the managed overlay stored elsewhere.
     "HERMES_MANAGED_DIR",
+    # NativeCluster's switch and its sockets folder (nativecluster/nc_main.py): without them a worker
+    # for another profile runs with NativeCluster's route guard off (hermes_cli/nativecluster_models.py).
+    "NC_HERMES", "HERMES_NC_SOCKETS",
     # The XDG base directories by exact name (state: the host gateway lock; config: the package
     # index). Not the XDG_ prefix: XDG_ACTIVATION_TOKEN and any user-chosen XDG_* name can be a secret.
     "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "XDG_DATA_HOME",

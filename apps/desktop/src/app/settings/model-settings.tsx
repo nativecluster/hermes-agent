@@ -39,7 +39,7 @@ import { AlertTriangle, ChevronDown, Cpu, Loader2 } from '@/lib/icons'
 import { isSubmitEnter } from '@/lib/ime'
 import { catalogProviderMatches, connectableInProviders, findCatalogProvider } from '@/lib/model-options'
 import { composerServiceTier } from '@/lib/model-status-label'
-import { nativeClusterModelName, onNativeCluster } from '@/lib/native-cluster'
+import { onNativeCluster, shownModelName } from '@/lib/native-cluster'
 import { cn } from '@/lib/utils'
 import { $customModels, withCustomModels } from '@/store/custom-models'
 import { setMainModelAssignment } from '@/store/model-assignment'
@@ -530,6 +530,11 @@ function MainModelDefaults({ config, mainModel, onChange, providers }: MainModel
   )
 }
 
+/** NativeCluster: no MoA (its presets mix hosted providers' models); classic hides its subpage too (subpages.ts). */
+function moaShown(subpage: string | undefined): boolean {
+  return (subpage === undefined || subpage === 'moa') && !onNativeCluster()
+}
+
 export function ModelSettings({
   onMainModelChanged,
   scopeProfile: requestedProfile,
@@ -545,7 +550,7 @@ export function ModelSettings({
   const m = t.settings.model
   const showMain = subpage === undefined || subpage === 'main'
   const showAuxiliary = subpage === undefined || subpage === 'auxiliary'
-  const showMoa = subpage === undefined || subpage === 'moa'
+  const showMoa = moaShown(subpage)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [skewRestart, setSkewRestart] = useState(false)
@@ -1065,7 +1070,7 @@ export function ModelSettings({
         kind: 'success',
         title: m.mainAppliedTitle,
         // NativeCluster: the model by its name, as the menus show it.
-        message: m.mainAppliedMessage(onNativeCluster() ? nativeClusterModelName(model) : model)
+        message: m.mainAppliedMessage(shownModelName(model))
       })
 
       // Live UI stores mirror the ACTIVE agent's model; an apply to any other
@@ -1258,7 +1263,7 @@ export function ModelSettings({
           <MainModelControls
             description={m.appliesDesc}
             enabled={agentLayout}
-            label={mainModel?.model || m.model}
+            label={shownModelName(mainModel?.model ?? '') || m.model}
             title={m.model}
           >
             <p className="mb-3 text-xs text-muted-foreground">{m.appliesDesc}</p>

@@ -1,3 +1,4 @@
+import { onNativeCluster } from '@/lib/native-cluster'
 import type {
   ProfileCreatePayload,
   ProfileDesktopOverlay,
@@ -8,12 +9,23 @@ import type {
 
 import { capabilityScoped, hermesApi, type ProfileScope, STARTUP_REQUEST_TIMEOUT_MS } from './client'
 
-export function getProfiles(scope?: ProfileScope): Promise<ProfilesResponse> {
-  return hermesApi<ProfilesResponse>({
+export async function getProfiles(scope?: ProfileScope): Promise<ProfilesResponse> {
+  const listed = await hermesApi<ProfilesResponse>({
     ...(scope === undefined ? {} : capabilityScoped(scope)),
     path: '/api/profiles',
     timeoutMs: STARTUP_REQUEST_TIMEOUT_MS
   })
+
+  return onNativeCluster() ? { ...listed, profiles: ownProfiles(listed.profiles) } : listed
+}
+
+/** NativeCluster: a person's window serves their own Hermes profile alone (its gateway refuses any
+ *  other, profile_scope_mismatch), while an install upgraded from Hermes 0.21 still lists the
+ *  hermes-setup profile that setup left, which the new layout would show as a second agent. */
+function ownProfiles(profiles: ProfilesResponse['profiles']): ProfilesResponse['profiles'] {
+  const own = profiles.filter(profile => profile.is_default)
+
+  return own.length > 0 ? own : profiles
 }
 
 /**

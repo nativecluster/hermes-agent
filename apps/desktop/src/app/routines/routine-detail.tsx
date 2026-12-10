@@ -5,6 +5,7 @@ import { Codicon } from '@/components/ui/codicon'
 import { Tip } from '@/components/ui/tooltip'
 import type { CronJob, SessionInfo } from '@/hermes'
 import { useI18n } from '@/i18n'
+import { NATIVE_CLUSTER_COPY } from '@/lib/native-cluster'
 
 import { jobIsScriptOnly } from '../cron/cron-job-model'
 import { PageBreadcrumb } from '../redesign/page-breadcrumb'
@@ -169,7 +170,10 @@ function RoutineSummary({ job }: { job: CronJob }) {
     [copy.frequency, describeSchedule(job.schedule, words, job.next_run_at)],
     [copy.lastRan, job.last_run_at ? capitalized(formatMoment(job.last_run_at, locale), locale) : copy.notRunYet],
     [copy.nextRunLabel, next],
-    [copy.sendResultsTo, deliveryLabel(job)]
+    [copy.sendResultsTo, deliveryLabel(job)],
+    // NativeCluster: where the job runs, in its own words ("On the office's main computer",
+    // "Waiting for …", "On this computer"); the classic Jobs page shows them as a pill.
+    ...(job.nc_place_words ? [[NATIVE_CLUSTER_COPY.jobRuns, job.nc_place_words] as [string, string]] : [])
   ]
 
   return (

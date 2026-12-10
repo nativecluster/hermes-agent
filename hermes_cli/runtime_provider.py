@@ -34,6 +34,7 @@ from hermes_cli.auth import (  # resolve_external_process_provider_credentials i
 )
 from hermes_cli.auth_declared_providers import provider_env_base_url
 from hermes_cli import config as _config_mod
+from hermes_cli import nativecluster_models
 from hermes_cli import models as _models  # attribute access keeps ``hermes_cli.models.<name>`` patches effective
 from hermes_constants import OPENROUTER_BASE_URL
 from hermes_cli.providers import determine_api_mode, get_provider, is_actual_route, is_official_openai_host, nous_api_mode
@@ -1333,6 +1334,7 @@ def resolve_runtime_provider(*, requested: Optional[str] = None, explicit_api_ke
     from hermes_cli.runtime_provider_missing_key import raise_if_declared_key_missing
     raise_if_declared_key_missing(requested_provider, runtime, _get_model_config(), _FROZEN_RUNTIME_CONFIG.get(),
                                   explicit_api_key=explicit_api_key)
+    nativecluster_models.refuse_other_route(requested_provider, runtime.get("base_url"), runtime.get("api_mode"))
     return runtime
 
 

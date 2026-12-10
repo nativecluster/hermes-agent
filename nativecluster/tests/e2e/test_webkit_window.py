@@ -9,11 +9,13 @@ has no such limit, so only a window in WebKit shows it. Here Hermes's built wind
 (apps/desktop/dist) and bridge run in Playwright's WebKit against Hermes as NativeCluster runs it:
 a new tab (⌘T), the long message pasted and sent, admitted once and answered.
 
-    NC_E2E_WEBKIT=1 PLAYWRIGHT_BROWSERS_PATH=<where `npx playwright install webkit` put it> \\
+    NC_E2E_WEBKIT=1 PLAYWRIGHT_BROWSERS_PATH=<where `pnpm exec playwright install webkit` put it> \\
         nativecluster/run-tests.sh nativecluster/tests/e2e/test_webkit_window.py
 
-It needs the built window (`npx vite build` in apps/desktop), the fork's node_modules
-(playwright-core) and that WebKit; without NC_E2E_WEBKIT=1 it is skipped.
+It needs the built window (`pnpm exec vite build --configLoader runner` in apps/desktop), the
+desktop workspace's Playwright (`pnpm install` at the fork's root) and that WebKit; without
+NC_E2E_WEBKIT=1 it is skipped. NC_WINDOW_SHOT=<file.png> keeps a picture of the window as the
+driver left it.
 """
 
 import contextlib
@@ -26,6 +28,8 @@ import time
 from pathlib import Path
 
 import pytest
+
+from hermes_cli import ui_preferences
 
 from .fakehost import TcpFront
 from .harness import FORK, Hermes
@@ -60,11 +64,15 @@ def window_hermes(tmp_path: Path):
     """Hermes as NativeCluster runs it, its person through Hermes's guided setup (as on the Studio),
     and the front a browser reaches it at."""
     assert (FORK / "apps" / "desktop" / "dist" / "index.html").is_file(), \
-        "build Hermes's window first: npx vite build in apps/desktop"
+        "build Hermes's window first: pnpm exec vite build --configLoader runner in apps/desktop"
     h = Hermes(tmp_path / "h")
     try:
         (h.data / "hermes").mkdir(parents=True)
         (h.data / "hermes" / "config.yaml").write_text("onboarding:\n  run: false\n", encoding="utf-8")
+        # A person who has seen Hermes's welcome, in the window preferences nc_main.py keeps for them.
+        ui_preferences.write_preferences(
+            {"hermes.desktop.guidance.v1": json.dumps({"renameSplash": "seen", "firstTimeSplash": "seen"})},
+            path=h.data / "hermes" / ui_preferences.STORE_NAME)
         h.start()
         h.tcp_front = TcpFront(h.front, h.app_socket)
         yield h
@@ -134,14 +142,18 @@ def test_a_message_sent_on_a_socket_gone_stale_goes_again_on_a_new_one_and_is_ta
     # The window's socket stays open, but what it sends reaches no one (its other end stopped
     # reading). The message goes, unanswered; its acknowledgement is waited for, the socket asked
     # whether it still answers (it does not), dropped, the window reconnects, and the same message
-    # goes again on the new socket: admitted once, answered. The window says so all along.
+    # goes again on the new socket: admitted once, answered. The window says so all along. From
+    # Hermes 1.0 a new chat's first message makes its session first: that create is what goes
+    # unanswered and goes again, the same request (its request_id, one session), then the message.
     message = long_message()
     with window_hermes(tmp_path) as h:
         got = send_in_new_tab(h, tmp_path, message, before_send=h.tcp_front.stale, wait_ms=90000,
                               watch=(SENDING, RECONNECTING))
         admitted_once(h, got, message)
-        first, last = got["submits"][0], got["submits"][-1]
-        assert len(got["submits"]) >= 2 and got["sockets"] >= 2, got
+        firsts = got["creates"] or got["submits"]
+        first, last = firsts[0], firsts[-1]
+        assert len(firsts) >= 2 and got["sockets"] >= 2, got
+        assert len({f.get("request_id") or f.get("submission_id") for f in firsts}) == 1, "the same request each time"
         assert got["pings"] >= 1, "the window never asked whether its socket answered"
         # Waited for its acknowledgement (10 s), then the ping (5 s), not for the heartbeat's 45 s.
         assert 10000 <= last["at"] - first["at"] < 30000, (first["at"], last["at"])
@@ -176,7 +188,9 @@ def test_retry_now_sends_a_message_waiting_for_hermes_at_once(tmp_path):
 def test_a_message_not_yet_taken_is_kept_through_a_reload_and_sent_once(tmp_path):
     # The message goes nowhere (its socket stale, Hermes out of reach), and the window reloads before
     # Hermes has it. The reloaded window offers it back, its words and its identity; sent, it is
-    # admitted once, under the submission_id it first went with.
+    # admitted once, under the submission_id it first went with. From Hermes 1.0 a new chat's first
+    # message waits on its session's create first: no submission went, and the reloaded window
+    # holds the message in its composer, which Enter sends, once.
     message = long_message()
     with window_hermes(tmp_path) as h:
         def out_of_reach():
@@ -187,13 +201,14 @@ def test_a_message_not_yet_taken_is_kept_through_a_reload_and_sent_once(tmp_path
             time.sleep(4)
             h.tcp_front.up()
             say("reload")
-            say("press Restore unsent message")
+            say("press-if-offered Restore unsent message")
             say("enter")
 
         got = send_in_new_tab(h, tmp_path, message, before_send=out_of_reach, after_send=reload_restore_and_send,
                               wait_ms=90000, watch=("Restore unsent message",))
         admitted_once(h, got, message, offline=True)
-        assert "reloadedAt" in got and "pressedAt" in got and "enteredAt" in got, got
+        assert "reloadedAt" in got and "enteredAt" in got, got
+        assert ("pressedAt" in got) != ("notOffered" in got), got
         assert got["entered"].strip() == message.strip(), "the restored composer did not hold the message"
         assert got["submits"][-1]["at"] >= got["enteredAt"] - 1000, "the message went before it was restored"
         assert got["left"] == []

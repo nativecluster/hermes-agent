@@ -34,6 +34,12 @@ export function nativeClusterModelName(model: string): string {
   return tag ? `${name} ${tag}` : name
 }
 
+/** A model's name as a settings row shows it: on NativeCluster the group's words for it
+ *  ("agent" is Best available), elsewhere the model id as Hermes gives it. */
+export function shownModelName(model: string): string {
+  return model && onNativeCluster() ? nativeClusterModelName(model) : model
+}
+
 /** NativeCluster's words for Hermes's first screen, where Hermes would ask
  *  for a model provider: its models are the group's, so the one account it
  *  offers is Nous's, for the connectors (Gmail, Calendar, Slack) and the
@@ -42,7 +48,9 @@ export const NATIVE_CLUSTER_COPY = {
   headerDesc:
     'Sign in with your Nous account: Hermes’s connectors to your apps come with it. Hermes thinks on your office’s computers either way.',
   featuredPitch: 'Hermes’s connectors to your apps, like Slack, Notion and Linear',
-  signInLater: 'Nous can’t be reached now: I’ll sign in later'
+  signInLater: 'Nous can’t be reached now: I’ll sign in later',
+  // A routine's facts (app/routines/routine-detail.tsx): where it runs.
+  jobRuns: 'Runs'
 }
 
 /** What the window says while a message is on its way to Hermes and Hermes

@@ -1,3 +1,4 @@
+import { onNativeCluster } from '@/lib/native-cluster'
 import { activeGatewayConnectionId, requestGatewayForAgent } from '@/store/gateway'
 import {
   $activeGatewayProfile,
@@ -19,7 +20,9 @@ import {
 } from '@/store/session'
 import type { SessionCreateResponse } from '@/types/hermes'
 
-type RequestGateway = <T>(method: string, params?: Record<string, unknown>) => Promise<T>
+import { deliverOnNativeCluster } from '../use-prompt-actions/nativecluster-delivery'
+
+type RequestGateway = <T>(method: string, params?: Record<string, unknown>, timeoutMs?: number) => Promise<T>
 
 /** A backend predating a `session.create` field rejects the whole create at
  *  admission (`tui_gateway/contracts/registry.py::validate_params`, code 4000,
@@ -93,18 +96,30 @@ export async function createGatewaySession(
   requestGateway: RequestGateway,
   options?: { onFieldDropped?: (field: DroppableCreateField) => void }
 ): Promise<SessionCreateResponse> {
-  const send = (requestParams: Record<string, unknown>) =>
+  const request: RequestGateway = (method, requestParams, timeoutMs) =>
     route
-      ? requestGatewayForAgent<SessionCreateResponse>(
-          route.connectionId,
-          route.profile,
-          'session.create',
-          requestParams,
-          undefined,
-          undefined,
-          { spawnPriority: 'foreground' }
+      ? requestGatewayForAgent(route.connectionId, route.profile, method, requestParams, timeoutMs, undefined, {
+          spawnPriority: 'foreground'
+        })
+      : timeoutMs === undefined
+        ? requestGateway(method, requestParams)
+        : requestGateway(method, requestParams, timeoutMs)
+
+  // NativeCluster: a new chat's first message makes its session first, and that create is sent
+  // until Hermes answers it, as the message then is (Sending…, Reconnecting… with Retry now), where
+  // it waited on a socket gone stale with no word. Its request_id names the session it makes
+  // (gateway/session_controls.py, local_session_id), so Hermes makes that session once.
+  const send = (requestParams: Record<string, unknown>) => {
+    const id = requestParams.request_id
+
+    return onNativeCluster() && typeof id === 'string' && id
+      ? deliverOnNativeCluster<SessionCreateResponse>(
+          `create:${id}`,
+          timeoutMs => request('session.create', requestParams, timeoutMs),
+          request
         )
-      : requestGateway<SessionCreateResponse>('session.create', requestParams)
+      : request<SessionCreateResponse>('session.create', requestParams)
+  }
 
   // One resend per dropped field: a backend predating them rejects them one at a time.
   const create = async (requestParams: Record<string, unknown>): Promise<SessionCreateResponse> => {

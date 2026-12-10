@@ -50,9 +50,24 @@ export function submitPrompt<T>(requestGateway: GatewayRequest, params: Record<s
     return requestGateway<T>('prompt.submit', params, PROMPT_SUBMIT_REQUEST_TIMEOUT_MS)
   }
 
+  return deliverOnNativeCluster<T>(
+    String(params.submission_id ?? params.input_id ?? ''),
+    timeoutMs => requestGateway<T>('prompt.submit', params, timeoutMs),
+    requestGateway
+  )
+}
+
+/** A request Hermes takes once by its id, sent as a message is (above) until Hermes answers it:
+ *  prompt.submit, and the session.create a new chat's first message makes its session with
+ *  (use-session-actions/session-create-request.ts). `requestGateway` asks its socket the ping. */
+export function deliverOnNativeCluster<T>(
+  id: string,
+  send: (timeoutMs: number) => Promise<T>,
+  requestGateway: GatewayRequest
+): Promise<T> {
   return deliver<T>({
-    id: String(params.submission_id ?? params.input_id ?? ''),
-    send: timeoutMs => requestGateway<T>('prompt.submit', params, timeoutMs),
+    id,
+    send,
     socketAnswers: () => requestGateway('gateway.ping', {}, PING_TIMEOUT_MS).then(
       () => true,
       () => false

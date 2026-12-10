@@ -19,11 +19,13 @@ const fs = require('fs')
 const path = require('path')
 
 const [fork, origin, messageFile, waitMs = '30000'] = process.argv.slice(2)
-const { webkit } = require(path.join(fork, 'node_modules', 'playwright-core'))
+// Playwright as the desktop's own browser tests have it: pnpm links @playwright/test into
+// apps/desktop alone (nothing is hoisted to the root), and it carries Playwright's launchers.
+const { webkit } = require(require.resolve('@playwright/test', { paths: [path.join(fork, 'apps', 'desktop')] }))
 const message = fs.readFileSync(messageFile, 'utf8')
 
 ;(async () => {
-  const out = { submits: [], answers: [], sockets: 0, pings: 0, pageErrors: [], replied: false, seen: [], left: [] }
+  const out = { creates: [], submits: [], answers: [], sockets: 0, pings: 0, pageErrors: [], replied: false, seen: [], left: [] }
   const said = []
   let heard = null
   require('readline').createInterface({ input: process.stdin }).on('line', line => {
@@ -53,6 +55,7 @@ const message = fs.readFileSync(messageFile, 'utf8')
         let m
         try { m = JSON.parse(String(f.payload)) } catch (e) { return }
         if (m && m.method === 'gateway.ping' && typeof m.id === 'number') out.pings += 1
+        if (m && m.method === 'session.create') out.creates.push(Object.assign({ at: Date.now() - t0 }, m.params))
         if (m && m.method === 'prompt.submit') {
           submitIds.add(m.id)
           out.submits.push(Object.assign({ at: Date.now() - t0 }, m.params))
@@ -65,11 +68,15 @@ const message = fs.readFileSync(messageFile, 'utf8')
         if (m && m.params && m.params.type === 'message.complete') out.replied = true
       })
     })
+    // The composer shown: a new tab's, or (Hermes 1.0, #145594) the untouched draft ⌘T brings to the
+    // front instead of opening a twin of it; the new layout mounts the shown tab's composer alone.
+    const shownComposer = () => page.locator('[contenteditable="true"]:visible').last()
     await page.goto(origin + '/')
-    await page.locator('[contenteditable="true"]').first().waitFor({ timeout: 60000 })
+    await shownComposer().waitFor({ timeout: 60000 })
     await page.waitForTimeout(2000)
     await page.keyboard.press('Meta+t')
-    const tabComposer = page.locator('[contenteditable="true"]').nth(1)
+    await page.waitForTimeout(1500)
+    const tabComposer = shownComposer()
     await tabComposer.waitFor({ timeout: 30000 })
     await tabComposer.click()
     await tabComposer.evaluate((el, text) => {
@@ -89,14 +96,23 @@ const message = fs.readFileSync(messageFile, 'utf8')
       if (command.startsWith('press ')) {
         await page.getByRole('button', { name: command.slice(6) }).first().click({ timeout: 15000 })
         out.pressedAt = Date.now() - t0
+      } else if (command.startsWith('press-if-offered ')) {
+        // Pressed if the window offers it within a few seconds; else noted, and the window goes on.
+        const offered = page.getByRole('button', { name: command.slice(17) }).first()
+        if (await offered.waitFor({ timeout: 5000 }).then(() => true, () => false)) {
+          await offered.click()
+          out.pressedAt = Date.now() - t0
+        } else out.notOffered = command.slice(17)
       } else if (command === 'reload') {
         await page.reload()
-        // The window brings its tabs back with the first one shown: show the new tab again.
-        await page.getByRole('tab', { name: /untitled session/i }).first().click({ timeout: 60000 })
-        await page.locator('[contenteditable="true"]').nth(1).waitFor({ timeout: 60000 })
+        await shownComposer().waitFor({ timeout: 60000 })
+        // A window that brings its tabs back with the first one shown: show the new tab again.
+        const tab = page.getByRole('tab', { name: /untitled session/i })
+        if (await tab.count()) await tab.first().click({ timeout: 15000 })
+        await shownComposer().waitFor({ timeout: 60000 })
         out.reloadedAt = Date.now() - t0
       } else if (command === 'enter') {
-        const composer = page.locator('[contenteditable="true"]').nth(1)
+        const composer = shownComposer()
         out.entered = await composer.innerText()
         await composer.click()
         await page.keyboard.press('End')
@@ -107,6 +123,15 @@ const message = fs.readFileSync(messageFile, 'utf8')
     }
     await page.waitForTimeout(1000)
     out.left = await showing(page)
+    if (process.env.NC_WINDOW_SHOT) await page.screenshot({ path: process.env.NC_WINDOW_SHOT })
+  } catch (e) {
+    // What the window showed when the driver gave up: its words, and (NC_WINDOW_SHOT) a picture.
+    const page = browser.contexts()[0] && browser.contexts()[0].pages()[0]
+    if (page) {
+      out.shown = (await page.locator('body').innerText().catch(() => '')).slice(0, 2000)
+      if (process.env.NC_WINDOW_SHOT) await page.screenshot({ path: process.env.NC_WINDOW_SHOT }).catch(() => {})
+    }
+    out.driverError = String((e && e.stack) || e)
   } finally {
     await browser.close()
   }

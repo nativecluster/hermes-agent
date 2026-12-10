@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Optional, Protocol, Union, runtime_checkable
 
+from hermes_cli import nativecluster_models
+
 CONFIG_FILENAME = "config.yaml"
 BACKEND_ENV = "HERMES_CONFIG_BACKEND"
 
@@ -383,6 +385,10 @@ def get_config_backend() -> ConfigBackend:
     select it (D11). Raises :class:`ConfigBackendUnavailable` for a backend this build lacks.
     """
     _ensure_bootstrap_env()
+    # NativeCluster: the package's settings are its managed config.yaml, which only the file
+    # backend honours, and a person's own .env could name another (nativecluster/managed).
+    if nativecluster_models.enabled():
+        return _FILE_BACKEND
     return _backend_for(os.environ.get(BACKEND_ENV, "").strip().lower() or "file")
 
 

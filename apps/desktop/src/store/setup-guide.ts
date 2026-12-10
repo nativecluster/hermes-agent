@@ -6,6 +6,7 @@ import type { GatewayRequester } from '@/lib/yolo-session'
 
 import { activeGateway, requestGatewayForAgent } from './gateway'
 import { $gatewayReadyAt } from './live-sync'
+import { $nativeClusterSignIn, nativeClusterFirstScreenDone } from './native-cluster-sign-in'
 import { clearFreeTierIntro, dismissFirstRunOnboarding } from './onboarding'
 import { $setupGuidePhase } from './onboarding-phase'
 import {
@@ -335,6 +336,19 @@ async function readAndStart(request: OnboardingRequest, scope = captureOnboardin
     // Resuming is read-only: a peer may have advanced since this snapshot.
     // Only a fresh guide needs the initial durable latch.
     const saved = state.started ? state : await pinned<OnboardingRunStateResult>('onboarding.set_run', { run: true })
+
+    // NativeCluster: its first screen (the sign-in, then the model) comes before the guide. It holds
+    // the other first-run surfaces and lifts the connecting overlay while it is up.
+    if ($nativeClusterSignIn.get() !== 'done') {
+      setOnboardingSurfaceActive('first-screen', true)
+      markOnboardingDecided()
+
+      try {
+        await nativeClusterFirstScreenDone(scope)
+      } finally {
+        setOnboardingSurfaceActive('first-screen', false)
+      }
+    }
 
     if (!released && current === generation && $setupGuideOnboarding.get() && saved.run) {
       show(saved, pinned, scope)

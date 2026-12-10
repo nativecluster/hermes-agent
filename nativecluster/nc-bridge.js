@@ -295,6 +295,20 @@
   // and answers where: the interface attaches that path as the desktop app
   // attaches a picked one. The Mac's open panel is the page's own file input,
   // which NativeCluster's window opens for it.
+  function preferences(method, payload) {
+    var init = { method: method, credentials: 'same-origin', headers: { accept: 'application/json' } }
+    if (payload) {
+      init.headers['content-type'] = 'application/json'
+      init.body = JSON.stringify(payload)
+    }
+    return fetch(BASE + '/nc/ui-preferences', init).then(function (r) {
+      return r.json().catch(function () { return {} }).then(function (out) {
+        if (!r.ok) throw new Error((out && out.detail) || 'Hermes could not keep the window’s preferences (' + r.status + ')')
+        return out
+      })
+    })
+  }
+
   var ATTACH = BASE + '/nc/attach'
   var ATTACH_NOTICE_ID = 'nc-attach-notice'
   var ATTACH_NOTICE_MS = 12000
@@ -571,6 +585,15 @@
     // Its models are the group's: the model menus list those alone, and
     // offer no other provider (lib/native-cluster.ts).
     nativeCluster: true,
+    // The window's own preferences (layout, accent, density, its agents' order, which welcome and
+    // tips were seen), kept in the person's Hermes folder by nc_main.py (/nc/ui-preferences): this
+    // web view keeps nothing between opens. The page is served with them, as native Desktop's
+    // preload hands them over, and nothing else writes them while the window is open.
+    uiPreferences: {
+      snapshot: window.__NC_UI_PREFERENCES__ || null,
+      read: function () { return preferences('GET') },
+      write: function (payload) { return preferences('PATCH', payload) }
+    },
     getConnection: function () { return Promise.resolve(connection) },
     getConnectionFor: function () { return Promise.resolve(connection) },
     getGatewayWsUrl: function () { return Promise.resolve({ ok: true, wsUrl: nativeDial() }) },
@@ -622,8 +645,9 @@
     },
     windowControls: { custom: false, minimize: noop, toggleMaximize: noop, close: noop },
     profile: {
+      // No setDefault: a person's window has their one profile, so "Make default agent" is not
+      // offered (app/agent-settings/default-agent.ts reads its absence) rather than saving nothing.
       getDefault: function () { return Promise.resolve(null) },
-      setDefault: function (route) { return Promise.resolve(route) },
       onDefaultChanged: listen,
       get: function () { return Promise.resolve({ profile: null }) },
       remember: function () { return Promise.resolve({ profile: null }) },
