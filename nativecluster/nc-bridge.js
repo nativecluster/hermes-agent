@@ -188,6 +188,12 @@
     isMaximized: false,
     mode: 'local',
     source: 'local',
+    // The one source (getAgentRoster's), whose one backend this window's socket already reaches:
+    // so an agent's request rides that socket (store/gateway.ts, isPrimaryRegistryRoute and
+    // ridesPrimaryBackend), where Hermes 1.0 dialed a second socket to the same Hermes for each
+    // background request (groups, projects), every ten seconds, and closed it at once.
+    connectionId: 'local',
+    sharedPrimary: true,
     nativeOverlayWidth: 0,
     customWindowControls: false,
     logs: []

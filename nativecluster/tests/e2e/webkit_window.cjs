@@ -123,6 +123,13 @@ const message = fs.readFileSync(messageFile, 'utf8')
     }
     await page.waitForTimeout(1000)
     out.left = await showing(page)
+    // NC_WINDOW_LINGER_MS: the window left open, idle, that long after; the sockets it opens meanwhile.
+    const linger = Number(process.env.NC_WINDOW_LINGER_MS || 0)
+    if (linger) {
+      const before = out.sockets
+      await page.waitForTimeout(linger)
+      out.socketsWhileIdle = out.sockets - before
+    }
     if (process.env.NC_WINDOW_SHOT) await page.screenshot({ path: process.env.NC_WINDOW_SHOT })
   } catch (e) {
     // What the window showed when the driver gave up: its words, and (NC_WINDOW_SHOT) a picture.

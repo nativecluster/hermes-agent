@@ -1,6 +1,7 @@
 import { PROMPT_SUBMIT_REQUEST_TIMEOUT_MS } from '@/hermes'
 import { NATIVE_CLUSTER_SEND, onNativeCluster } from '@/lib/native-cluster'
 import { activeGateway } from '@/store/gateway'
+import { reconnectGateway } from '@/store/gateway-reconnect'
 import { dismissNotification, notify } from '@/store/notifications'
 import { $gatewayState } from '@/store/session'
 
@@ -145,8 +146,18 @@ class SendNotice {
       message: text,
       durationMs: 0,
       persistent: true,
-      ...(retry && { action: { label: NATIVE_CLUSTER_SEND.retryNow, onClick: () => this.wake?.() } })
+      ...(retry && { action: { label: NATIVE_CLUSTER_SEND.retryNow, onClick: () => this.retryNow() } })
     })
+  }
+
+  /** Ends the wait; with the window's socket down, also dials it now rather than at its next
+   *  backoff step, which the send then rides (a first message's session.create included). */
+  retryNow() {
+    if ($gatewayState.get() !== 'open') {
+      void reconnectGateway().catch(() => undefined)
+    }
+
+    this.wake?.()
   }
 
   reconnecting() {

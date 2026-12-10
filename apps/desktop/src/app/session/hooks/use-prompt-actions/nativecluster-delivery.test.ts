@@ -9,10 +9,16 @@ import { ACK_TIMEOUT_MS, PING_TIMEOUT_MS, RETRY_WAITS_MS, SENDING_NOTICE_MS, sub
 import type { GatewayRequest } from './utils'
 
 const invalidate = vi.fn()
+const reconnectGateway = vi.fn(async () => undefined)
 
 vi.mock('@/store/gateway', async original => ({
   ...(await original<Record<string, unknown>>()),
   activeGateway: () => ({ invalidate })
+}))
+
+vi.mock('@/store/gateway-reconnect', async original => ({
+  ...(await original<Record<string, unknown>>()),
+  reconnectGateway: () => reconnectGateway()
 }))
 
 const PARAMS = { session_id: 'local-a', text: 'Can you please create the following cron job: …', submission_id: 'id-1' }
@@ -42,6 +48,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('hermesDesktop', { nativeCluster: true })
   invalidate.mockClear()
+  reconnectGateway.mockClear()
 })
 
 afterEach(() => {
@@ -181,6 +188,30 @@ it('Retry now sends the message again at once', async () => {
   await vi.advanceTimersByTimeAsync(0)
   await expect(sent).resolves.toEqual(RECEIPT)
   expect(g.calls[1].at - g.calls[0].at).toBe(0)
+})
+
+it('Retry now dials the window\'s socket at once when it is down, not at its next backoff step', async () => {
+  $gatewayState.set('connecting')
+  const g = gateway({ 'prompt.submit': [new Error('Hermes gateway is not connected'), RECEIPT] })
+  const sent = submitPrompt(g.request, PARAMS)
+
+  await vi.advanceTimersByTimeAsync(0)
+  $notifications.get()[0].action!.onClick()
+  await vi.advanceTimersByTimeAsync(0)
+  await expect(sent).resolves.toEqual(RECEIPT)
+  expect(reconnectGateway).toHaveBeenCalledOnce()
+})
+
+it('Retry now leaves an open socket be', async () => {
+  $gatewayState.set('open')
+  const g = gateway({ 'prompt.submit': [new Error('Hermes gateway is not connected'), RECEIPT] })
+  const sent = submitPrompt(g.request, PARAMS)
+
+  await vi.advanceTimersByTimeAsync(0)
+  $notifications.get()[0].action!.onClick()
+  await vi.advanceTimersByTimeAsync(0)
+  await expect(sent).resolves.toEqual(RECEIPT)
+  expect(reconnectGateway).not.toHaveBeenCalled()
 })
 
 it("the window's socket opening again sends the message at once", async () => {

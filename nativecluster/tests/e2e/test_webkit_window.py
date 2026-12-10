@@ -81,14 +81,16 @@ def window_hermes(tmp_path: Path):
 
 
 def send_in_new_tab(h: Hermes, tmp_path: Path, message: str, *, before_send=None, after_send=None,
-                    wait_ms: int = 30000, watch: tuple[str, ...] = ()) -> dict:
+                    wait_ms: int = 30000, watch: tuple[str, ...] = (), linger_ms: int = 0) -> dict:
     """webkit_window.cjs: a new tab, message pasted and sent; before_send() runs just before Enter,
     after_send(say) just after it (say("press <label>"), say("reload"), say("enter")); the words in watch,
-    the window's notices seen while the message was on its way and left after."""
+    the window's notices seen while the message was on its way and left after; linger_ms, the window
+    then left open and idle that long (socketsWhileIdle: the sockets it opened meanwhile)."""
     node = shutil.which("node")
     assert node, "node drives the window"
     (tmp_path / "message.txt").write_text(message, encoding="utf-8")
-    env = dict(os.environ, NC_WINDOW_HOLD="1" if before_send else "0", NC_WINDOW_WATCH=json.dumps(list(watch)))
+    env = dict(os.environ, NC_WINDOW_HOLD="1" if before_send else "0", NC_WINDOW_WATCH=json.dumps(list(watch)),
+               NC_WINDOW_LINGER_MS=str(linger_ms))
     proc = subprocess.Popen(
         [node, str(Path(__file__).with_name("webkit_window.cjs")), str(FORK), h.tcp_front.origin,
          str(tmp_path / "message.txt"), str(wait_ms)],
@@ -132,6 +134,16 @@ def test_a_long_message_in_a_new_tab_is_admitted_once_in_webkit(tmp_path):
         got = send_in_new_tab(h, tmp_path, message)
         admitted_once(h, got, message)
         assert got["answers"] and all("admission_id" in a for a in got["answers"]), got["answers"]
+
+
+def test_an_open_window_keeps_to_its_one_socket_to_hermes(tmp_path):
+    # Hermes 1.0's window asks its agent's backend for groups and projects in the background. Told
+    # (nc-bridge.js) that its one source's backend is the one its socket reaches, it asks there;
+    # else it dialed a second socket to the same Hermes for each ask, every ten seconds, closed at once.
+    with window_hermes(tmp_path) as h:
+        got = send_in_new_tab(h, tmp_path, "Hello", linger_ms=25000)
+        assert got["replied"], got
+        assert got["socketsWhileIdle"] == 0, got
 
 
 SENDING = "Sending…"
