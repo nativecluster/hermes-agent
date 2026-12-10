@@ -227,16 +227,18 @@
   // edit, delete; hermes_cli/dashboard_auth/native_http.py). Here there is one
   // profile, the person's own.
   // Its lists across every profile (Artifacts, the command palette's
-  // conversations: profile=all) are the person's one profile here, which the
-  // gateway answers for (it refuses "all" to a profile's own ticket:
-  // profile_scope_mismatch).
+  // conversations, and from Hermes 1.0 Routines: profile=all) are the person's
+  // one profile here, which the gateway answers for (it refuses "all" to a
+  // profile's own ticket: profile_scope_mismatch).
+  var ALL_PROFILES = /([?&](?:profile|recents_profile)=)(?:all|__all__)(?=&|#|$)/g
   function scopedPath(req) {
     var path = req.path || ''
     var own = encodeURIComponent(req.profile || 'default')
     if (/^\/api\/profiles\/(sessions|sessions\/sidebar|projects\/tree)(\?|$)/.test(path)) {
-      return path.replace(/([?&](?:profile|recents_profile)=)(?:all|__all__)(?=&|#|$)/g, '$1' + own)
+      return path.replace(ALL_PROFILES, '$1' + own)
     }
-    if (!/^\/api\/cron\/jobs(\/|\?|$)/.test(path) || /[?&]profile=/.test(path)) return path
+    if (!/^\/api\/cron\/jobs(\/|\?|$)/.test(path)) return path
+    if (/[?&]profile=/.test(path)) return path.replace(ALL_PROFILES, '$1' + own)
     return path + (path.indexOf('?') < 0 ? '?' : '&') + 'profile=' + own
   }
 

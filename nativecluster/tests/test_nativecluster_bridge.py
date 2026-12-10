@@ -52,6 +52,23 @@ def test_a_jobs_calls_name_the_persons_profile():
     ]
 
 
+def test_the_routines_of_every_profile_are_the_persons_own():
+    # Found 2026-12-10 on a 0.4.51 test host: Hermes 1.0's Routines said "Failed to load routines:
+    # profile_scope_mismatch" over a routine Hermes had just made, its list asking for profile=all.
+    asked = _asked([
+        {"path": "/api/cron/jobs?profile=all"},
+        {"path": "/api/cron/jobs?profile=__all__"},
+        {"path": "/api/cron/jobs/58bbd93709ff/runs?limit=20&profile=all"},
+        {"path": "/api/cron/jobs?profile=work"},
+    ])
+    assert asked == [
+        "/api/cron/jobs?profile=default",
+        "/api/cron/jobs?profile=default",
+        "/api/cron/jobs/58bbd93709ff/runs?limit=20&profile=default",
+        "/api/cron/jobs?profile=work",
+    ]
+
+
 def test_a_list_of_every_profile_is_the_persons_own():
     # Found 2026-11-01 on a 0.4.6 test host: Artifacts showed "Artifacts
     # failed to load: profile_scope_mismatch", its list of conversations
