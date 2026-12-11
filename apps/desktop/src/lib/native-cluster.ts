@@ -11,6 +11,12 @@ import { modelDisplayParts } from '@/lib/model-status-label'
 export const onNativeCluster = (): boolean =>
   typeof window !== 'undefined' && window.hermesDesktop?.nativeCluster === true
 
+/** A connector's logo on NativeCluster, from Hermes's own server (the bridge's connectorLogoUrl,
+ *  nc_main.py): NativeCluster's window showed a broken picture for every logo the page asked
+ *  Composio for. Undefined elsewhere. */
+export const nativeClusterConnectorLogo = (slug: string): string | undefined =>
+  typeof window === 'undefined' ? undefined : window.hermesDesktop?.connectorLogoUrl?.(slug)
+
 /** NativeCluster's tasks (the app's manifest): a model value that names one
  *  alone, `agent` or `assist`, is the group's best for it, which NativeCluster
  *  picks on its Macs; `<task>/<model>` is a person's pick of one of the

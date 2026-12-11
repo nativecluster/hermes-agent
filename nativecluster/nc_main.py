@@ -18,6 +18,7 @@ conversations, memory or accounts. This process answers its person alone.
 """
 
 import asyncio
+import functools
 import hashlib
 import json
 import mimetypes
@@ -47,10 +48,8 @@ SKILLS_HUB = "https://hermes-agent.nousresearch.com"
 
 # What the page loads from elsewhere: only hosts the manifest names, each while
 # its plane is on (Pablo, 2026-10-24: an app page's content comes only from
-# approved hosts). A Nous connector's logo is Composio's (net.nous), loaded as a
-# plain image the way Hermes's desktop app loads it
-# (components/ui/connector-logo.tsx's iconUrl, lib/connector-tools.ts): the
-# connectors' list showed initials in their place while this named none. The
+# approved hosts). A Nous connector's logo is Composio's (net.nous), which this
+# process reads and the page loads from this origin (CONNECTOR_LOGO_PATH). The
 # Skills Hub's catalogs and their cards' pictures are Nous's docs site and
 # GitHub's (net.skills; app/capabilities/catalog/catalog-data.ts): Skills read
 # "Could not load the catalog" while connections were this origin's alone. An
@@ -61,11 +60,53 @@ SKILLS_CATALOG = "https://nousresearch.github.io"
 SKILLS_IMAGES = "https://github.com https://raw.githubusercontent.com https://*.githubusercontent.com"
 
 
+# A connector's logo, read here from Composio through NativeCluster's gate and served from this
+# origin. Hermes 1.0's connectors list in NativeCluster's window showed a broken picture for every
+# logo the page asked Composio for (Pablo, 2026-12-10), while the same page in a browser loaded
+# them. The page now loads no logo from elsewhere, and the logo is a picture alone: its policy runs
+# nothing, should someone open its address.
+CONNECTOR_LOGO_PATH = "/nc/connector-logo/"
+CONNECTOR_SLUG = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+LOGO_MAX = 512 * 1024
+LOGO_TYPES = ("image/svg+xml", "image/png", "image/jpeg", "image/webp", "image/gif")
+LOGO_POLICY = b"default-src 'none'; style-src 'unsafe-inline'; sandbox"
+_logos: dict = {}
+
+
+@functools.cache
+def _logo_client():
+    import httpx
+
+    # Its proxy is the gate's (HTTPS_PROXY); kept alive, as a list asks for dozens at once.
+    return httpx.Client(timeout=10, limits=httpx.Limits(max_connections=8))
+
+
+def connector_logo(slug):
+    """A connector's logo as (content type, bytes), or None: kept from the first read."""
+    if slug in _logos:
+        return _logos[slug]
+    import httpx
+
+    try:
+        with _logo_client().stream("GET", f"{CONNECTOR_LOGOS}/api/{slug}") as r:
+            ctype = r.headers.get("content-type", "").split(";")[0].strip().lower()
+            if r.status_code != 200 or ctype not in LOGO_TYPES:
+                return None
+            body = b""
+            for chunk in r.iter_bytes():
+                body += chunk
+                if len(body) > LOGO_MAX:
+                    return None
+    except httpx.HTTPError:
+        return None
+    _logos[slug] = (ctype.encode("latin-1"), body)
+    return _logos[slug]
+
+
 def page_policy():
     skills = os.environ.get("LB_HERMES_SKILLS") != "0"
-    nous = os.environ.get("LB_HERMES_NOUS") != "0"
     frames = "'self' blob: data:" + (" " + SKILLS_HUB if skills else "")
-    images = "'self' data: blob:" + (" " + CONNECTOR_LOGOS if nous else "") + (" " + SKILLS_IMAGES if skills else "")
+    images = "'self' data: blob:" + (" " + SKILLS_IMAGES if skills else "")
     # data: reaches no host: an attached image's thumbnail is decoded from its
     # own data URL (apps/desktop's lib/image-resize.ts fetches it), which
     # connect-src 'self' refused, leaving the chip blank (2026-11-23).
@@ -597,12 +638,10 @@ class Front:
             self._starts_turn(scope, await _conversation_of(receive))
             await send({"type": "http.response.start", "status": 204, "headers": []})
             return await send({"type": "http.response.body", "body": b""})
-        if kind == "http" and path == PREFERENCES_PATH:
-            return await self._preferences(scope, receive, send)
-        if kind == "http" and path == ATTACH_PATH and self.files:
-            from hermes_cli import nativecluster_attach
-
-            return await nativecluster_attach.answer(scope, receive, send, self.files)
+        if kind == "http":
+            own = self._own_route(scope, receive, send, path)
+            if own is not None:
+                return await own
         if kind == "websocket" and path == TERMINAL_PATH:
             return await _terminal(scope, receive, send)
         if kind == "websocket":
@@ -635,6 +674,18 @@ class Front:
                 headers.append((b"x-hermes-gateway-ticket", ticket.encode("latin-1")))
         return await self.app(inner, receive, send)
 
+    def _own_route(self, scope, receive, send, path):
+        """This process's own HTTP routes beside Hermes's: the answer to one, else None."""
+        if path == PREFERENCES_PATH:
+            return self._preferences(scope, receive, send)
+        if path.startswith(CONNECTOR_LOGO_PATH):
+            return self._connector_logo(send, path[len(CONNECTOR_LOGO_PATH):])
+        if path == ATTACH_PATH and self.files:
+            from hermes_cli import nativecluster_attach
+
+            return nativecluster_attach.answer(scope, receive, send, self.files)
+        return None
+
     async def _preferences(self, scope, receive, send):
         """The person's window preferences (PREFERENCES_PATH): GET reads them, PATCH changes them as
         Hermes's own /api/ui-preferences does ({"values", "bases", "seed"})."""
@@ -664,6 +715,18 @@ class Front:
             return await self._json(send, 400, {"detail": str(exc)})
         except ui_preferences.PreferencesBusy as exc:
             return await self._json(send, 503, {"detail": str(exc)})
+
+    async def _connector_logo(self, send, slug):
+        """A connector's logo (CONNECTOR_LOGO_PATH), while the group lets Hermes reach Nous's services."""
+        logo = None
+        if CONNECTOR_SLUG.fullmatch(slug) and os.environ.get("LB_HERMES_NOUS") != "0":
+            logo = await asyncio.to_thread(connector_logo, slug)
+        if logo is None:
+            return await self._json(send, 404, {"detail": "No logo"})
+        await send({"type": "http.response.start", "status": 200, "headers": [
+            (b"content-type", logo[0]), (b"cache-control", b"private, max-age=86400"),
+            (b"content-security-policy", LOGO_POLICY), (b"x-content-type-options", b"nosniff")]})
+        await send({"type": "http.response.body", "body": logo[1]})
 
     async def _desktop(self, send):
         """Hermes's desktop interface, its bridge loaded first, with the person's window preferences

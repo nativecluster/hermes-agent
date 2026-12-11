@@ -145,3 +145,16 @@ def test_each_message_starts_its_own_turn_before_it_goes():
         ["frame", "ws://hermes.test/api/ws", "prompt.submit"],
         ["frame", "ws://hermes.test/api/ws", "session.interrupt"],
     ]
+
+
+def test_a_connectors_logo_is_asked_of_hermess_own_server():
+    # The page in NativeCluster's window loads no picture from elsewhere (nc_main.py's /nc/connector-logo/).
+    node = shutil.which("node")
+    assert node, "node runs this test"
+    run = ("globalThis.window = globalThis; globalThis.location = { origin: 'http://hermes.test' };"
+           "window.__NC_BASE__ = '/apps/private.hermes/'; require(process.argv[1]);"
+           "console.log(JSON.stringify([window.hermesDesktop.connectorLogoUrl('canva'), window.hermesDesktop.connectorLogoUrl('a b')]))")
+    out = subprocess.run([node, "-e", run, str(ROOT / "nativecluster" / "nc-bridge.js")],
+                         capture_output=True, text=True, check=True, timeout=30)
+    assert json.loads(out.stdout.strip().splitlines()[-1]) == [
+        "/apps/private.hermes/nc/connector-logo/canva", "/apps/private.hermes/nc/connector-logo/a%20b"]

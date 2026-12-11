@@ -593,6 +593,11 @@
     // Its models are the group's: the model menus list those alone, and
     // offer no other provider (lib/native-cluster.ts).
     nativeCluster: true,
+    // A connector's logo, from Hermes's own server (nc_main.py's /nc/connector-logo/): the page
+    // here loads no picture from elsewhere (lib/native-cluster.ts's nativeClusterConnectorLogo).
+    connectorLogoUrl: function (slug) {
+      return BASE + '/nc/connector-logo/' + encodeURIComponent(slug)
+    },
     // The window's own preferences (layout, accent, density, its agents' order, which welcome and
     // tips were seen), kept in the person's Hermes folder by nc_main.py (/nc/ui-preferences): this
     // web view keeps nothing between opens. The page is served with them, as native Desktop's

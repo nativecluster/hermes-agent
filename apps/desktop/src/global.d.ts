@@ -492,6 +492,8 @@ declare global {
       /** NativeCluster: Hermes runs on a group's own Macs, its models the
        *  group's (lib/native-cluster.ts). */
       nativeCluster?: boolean
+      /** NativeCluster: where Hermes's own server hands over a connector's logo. */
+      connectorLogoUrl?: (slug: string) => string
       setTranslucency?: (payload: TranslucencyState) => void
       setKeepAwake?: (mode: KeepAwakeMode) => void
       onKeepAwakeOffer?: (callback: () => void) => () => void

@@ -2,6 +2,8 @@ import { isRecord } from '@assistant-ui/core/internal'
 import type { ToolCallMessagePart } from '@assistant-ui/react'
 import type { ToolLabel } from '@hermes/shared'
 
+import { nativeClusterConnectorLogo } from '@/lib/native-cluster'
+
 export interface McpTarget {
   name: string
   action: 'authorize' | 'enable' | 'install'
@@ -44,7 +46,8 @@ export interface ConnectorRow {
 
 /** The vendor's public logo for a toolkit, keyed by its slug (the gateway slug is the vendor slug; checked
  *  for every lead-order pick). Served as an SVG with no CORS header, so it is only ever an `<img src>`. */
-export const connectorIconUrl = (slug: string): string => `https://logos.composio.dev/api/${slug}`
+export const connectorIconUrl = (slug: string): string =>
+  nativeClusterConnectorLogo(slug) ?? `https://logos.composio.dev/api/${slug}`
 
 export function connectorText(value: ToolCallMessagePart['result']): string | undefined {
   return typeof value === 'string' ? value : undefined

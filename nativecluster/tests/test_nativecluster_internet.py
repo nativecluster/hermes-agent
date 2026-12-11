@@ -187,7 +187,7 @@ def test_no_plane_names_a_hosted_model():
 def _nc_main(monkeypatch):
     kit = types.ModuleType("nativecluster")
     kit.otherwise_acting_for = lambda *a, **k: None
-    kit.person_of = lambda scope: ""
+    kit.person_of = lambda scope: scope.get("nc_person", "")
     monkeypatch.setitem(sys.modules, "nativecluster", kit)
     monkeypatch.syspath_prepend(str(ROOT / "nativecluster"))
     sys.modules.pop("nc_main", None)
@@ -211,7 +211,9 @@ def test_the_page_loads_connector_logos_and_the_skills_catalog_from_named_hosts_
     # list showed initials; and Skills read "Could not load the catalog", its
     # catalog being Nous's docs site's. The page names each such host, as its
     # plane names it, and nothing wider (no "https:"): an app page's content
-    # comes only from approved hosts (Pablo, 2026-10-24).
+    # comes only from approved hosts (Pablo, 2026-10-24). Since Hermes 1.0 the
+    # logos come from Hermes's own server (test_a_connectors_logo_comes_from_hermess_own_server),
+    # which reaches Composio through the gate, as net.nous names it.
     nc_main = _nc_main(monkeypatch)
     m = json.loads((ROOT / "nativecluster" / "nc-app.json").read_text())
     planes = {p["id"]: p["hosts"] for p in m["permissions"] if p["id"].startswith("net.")}
@@ -219,7 +221,7 @@ def test_the_page_loads_connector_logos_and_the_skills_catalog_from_named_hosts_
     monkeypatch.delenv("LB_HERMES_SKILLS", raising=False)
     policy = nc_main.page_policy()
     images, connect = _sources(policy, "img-src"), _sources(policy, "connect-src")
-    assert "https://logos.composio.dev" in images and "logos.composio.dev" in planes["net.nous"]
+    assert "https://logos.composio.dev" not in images and "logos.composio.dev" in planes["net.nous"]
     assert "https://nousresearch.github.io" in connect and "nousresearch.github.io" in planes["net.skills"]
     for directive in ("img-src", "connect-src", "frame-src", "script-src", "default-src"):
         for source in _sources(policy, directive):
@@ -232,3 +234,65 @@ def test_the_page_loads_connector_logos_and_the_skills_catalog_from_named_hosts_
     monkeypatch.setenv("LB_HERMES_SKILLS", "0")
     off = nc_main.page_policy().decode()
     assert "composio" not in off and "github" not in off and "nousresearch.github.io" not in off
+
+
+def test_a_connectors_logo_comes_from_hermess_own_server(monkeypatch):
+    # Found 2026-12-10 (Pablo, on Hermes 1.0 in NativeCluster's window): the connectors' list showed
+    # a broken picture for every logo the page asked Composio for, while the same page in a browser
+    # loaded them. Hermes's own server reads each logo once and the page loads it from there.
+    import asyncio
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    asked = []
+
+    class Composio(BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            kind, body = {"/api/canva": ("image/svg+xml", b"<svg xmlns='http://www.w3.org/2000/svg'/>"),
+                          "/api/page": ("text/html", b"<script>alert(1)</script>")}.get(self.path, ("text/plain", b""))
+            self.send_response(200 if body else 404)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args):
+            pass
+
+    composio = ThreadingHTTPServer(("127.0.0.1", 0), Composio)
+    threading.Thread(target=composio.serve_forever, daemon=True).start()
+    nc_main = _nc_main(monkeypatch)
+    monkeypatch.setattr(nc_main, "CONNECTOR_LOGOS", f"http://127.0.0.1:{composio.server_port}")
+    for proxy in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy"):
+        monkeypatch.delenv(proxy, raising=False)
+    monkeypatch.delenv("LB_HERMES_NOUS", raising=False)
+
+    async def hermes(scope, receive, send):
+        raise AssertionError("a logo never reaches Hermes's own routes")
+
+    front = nc_main.Front(hermes, "token", "p_1", "<html></html>")
+
+    def get(path):
+        sent = []
+
+        async def send(m):
+            sent.append(m)
+
+        async def receive():
+            return {"type": "http.request", "body": b""}
+
+        scope = {"type": "http", "path": path, "method": "GET", "headers": [(b"host", b"hermes")], "nc_person": "p_1"}
+        asyncio.run(front(scope, receive, send))
+        return sent[0]["status"], dict(sent[0].get("headers") or []), b"".join(m.get("body", b"") for m in sent[1:])
+
+    try:
+        status, headers, body = get("/nc/connector-logo/canva")
+        assert (status, headers[b"content-type"]) == (200, b"image/svg+xml") and body.startswith(b"<svg")
+        assert b"sandbox" in headers[b"content-security-policy"] and headers[b"x-content-type-options"] == b"nosniff"
+        assert get("/nc/connector-logo/canva")[2] == body and asked.count("/api/canva") == 1, "read once"
+        assert get("/nc/connector-logo/page")[0] == 404, "a page is no logo"
+        assert get("/nc/connector-logo/..%2Fhost")[0] == 404 and len(asked) == 2
+        monkeypatch.setenv("LB_HERMES_NOUS", "0")
+        assert get("/nc/connector-logo/canva")[0] == 404, "the group turned Nous's services off"
+    finally:
+        composio.shutdown()
