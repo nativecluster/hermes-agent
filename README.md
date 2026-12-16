@@ -1,3 +1,10 @@
+> **This is Hermes Agent ported to [NativeCluster](https://nativecluster.com).** It is Nous Research's
+> Hermes Agent v1.0.0 with the `nativecluster/` folder added and changes marked "NativeCluster:" in
+> Hermes's own code, so that Hermes runs on a group's own Macs and every model call goes to the
+> group's own models. `nativecluster/README.md` says what changed and how the package is built.
+> Hermes Agent is Nous Research's work, under its MIT license (`LICENSE`); the changes here are
+> under the same license. Please report problems with this port here, not to Nous Research.
+
 <p align="center">
   <img src="assets/banner.png" alt="Hermes Agent" width="100%">
 </p>
