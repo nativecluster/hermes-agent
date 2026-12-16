@@ -1,7 +1,7 @@
 """On a computer with a main, Hermes's jobs live and run on the main (Pablo,
 2026-11-04: "I may close my laptop, so it is critical that only the mac
 studio is assumed to be always online, and the job still needs to happen";
-NativeCluster's docs/plans/jobs-on-the-main.md, first version): each job is
+NativeCluster's jobs on the main, first version): each job is
 handed whole to the person's Hermes on the main, which keeps it and arms it
 on the main's clock; the laptop arms none, and shows where each job is and
 the main's last run and answer.

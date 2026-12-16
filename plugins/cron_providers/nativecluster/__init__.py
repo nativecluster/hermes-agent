@@ -21,7 +21,7 @@ its home) and reconciles only those, so one profile never disarms another's
 inside NativeCluster (NC_HERMES=1), where the package sets it.
 
 On a computer with a main (a laptop of the office's), its jobs live and run
-on the main instead (docs/plans/jobs-on-the-main.md in NativeCluster, Pablo,
+on the main instead (NativeCluster's jobs on the main; Pablo,
 2026-11-04: "I may close my laptop, so it is critical that only the mac
 studio is assumed to be always online, and the job still needs to happen"):
 each is handed whole to this person's Hermes on the main

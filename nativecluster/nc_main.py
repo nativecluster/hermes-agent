@@ -127,7 +127,7 @@ TERMINAL_PATH = "/nc/terminal"
 # one the sandbox keeps Hermes from opening.
 ATTACH_PATH = "/nc/attach"
 # A job handed to this computer as the main by its person's own computer
-# (NativeCluster's host, POST /nc/v1/hand; docs/plans/jobs-on-the-main.md).
+# (NativeCluster's host, POST /nc/v1/hand).
 HAND_PATH = "/nc/v1/hand"
 HAND_MAX = 256 * 1024
 # The window's own preferences (layout, accent, density, the order of its agents, and which of
